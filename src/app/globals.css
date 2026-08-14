@@ -1,0 +1,70 @@
+@import "tailwindcss";
+
+:root {
+  --paper: #f3eee4;
+  --paper-2: #ebe4d6;
+  --ink: #161410;
+  --muted: #6b6458;
+  --line: #d6ccb8;
+  --copper: #c45c26;
+  --copper-2: #9a4318;
+  --navy: #1c2733;
+  --sage: #2f5d46;
+  --gold: #9a6b12;
+  --rose: #8a3b32;
+  --background: var(--paper);
+  --foreground: var(--ink);
+}
+
+@theme inline {
+  --color-paper: var(--paper);
+  --color-paper-2: var(--paper-2);
+  --color-ink: var(--ink);
+  --color-muted: var(--muted);
+  --color-line: var(--line);
+  --color-copper: var(--copper);
+  --color-copper-2: var(--copper-2);
+  --color-navy: var(--navy);
+  --color-sage: var(--sage);
+  --color-gold: var(--gold);
+  --color-rose: var(--rose);
+  --color-background: var(--background);
+  --color-foreground: var(--foreground);
+  --font-sans: var(--font-geist-sans);
+  --font-mono: var(--font-geist-mono);
+  --font-serif: var(--font-fraunces);
+}
+
+* {
+  box-sizing: border-box;
+}
+
+html,
+body {
+  background: var(--paper);
+  color: var(--ink);
+}
+
+body {
+  font-family: var(--font-geist-sans), ui-sans-serif, system-ui, sans-serif;
+  min-height: 100%;
+  background-image:
+    radial-gradient(ellipse 80% 50% at 50% -10%, #fff8ec, transparent 55%),
+    radial-gradient(ellipse 40% 30% at 100% 0%, rgba(196, 92, 38, 0.08), transparent 50%);
+}
+
+button {
+  cursor: pointer;
+}
+
+::selection {
+  background: rgba(196, 92, 38, 0.22);
+}
+
+.serif {
+  font-family: var(--font-fraunces), ui-serif, Georgia, serif;
+}
+
+.grain {
+  background-image: url("data:image/svg+xml,%3Csvg viewBox='0 0 200 200' xmlns='http://www.w3.org/2000/svg'%3E%3Cfilter id='n'%3E%3CfeTurbulence type='fractalNoise' baseFrequency='0.85' numOctaves='4' stitchTiles='stitch'/%3E%3C/filter%3E%3Crect width='100%25' height='100%25' filter='url(%23n)' opacity='0.45'/%3E%3C/svg%3E");
+}
