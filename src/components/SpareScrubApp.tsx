@@ -33,7 +33,7 @@ import type { Briefing, ScrubResult, ScrubSummary } from "@/lib/types";
 type Stage = "welcome" | "analyzing" | "briefing" | "review" | "table" | "done";
 
 const ANALYZE_STEPS = [
-  "Reading the OEM spare pack",
+  "Reading the OEM spare-parts BOM",
   "Matching plant part numbers",
   "Pulling 24 months of stores issues",
   "Checking sister equipment on Lines 1–2",
@@ -337,7 +337,7 @@ export default function SpareScrubApp() {
       {stage === "review" && summary && !current && (
         <div className="mx-auto flex max-w-lg flex-1 flex-col items-center justify-center px-6 py-20 text-center">
           <p className="serif text-3xl">No review items</p>
-          <p className="mt-3 text-muted">The model auto-handled this pack. Export and you are done.</p>
+          <p className="mt-3 text-muted">The model auto-handled this BOM. Export and you are done.</p>
           <button
             type="button"
             className="mt-8 rounded-full bg-navy px-5 py-2.5 text-sm text-paper"
@@ -400,7 +400,7 @@ function Welcome({
     <main className="relative mx-auto flex w-full max-w-5xl flex-1 flex-col px-6 pb-20 pt-12">
       <p className="text-[12px] font-medium tracking-[0.18em] text-copper uppercase">For stores, trades, reliability, purchasing</p>
       <h1 className="serif mt-4 max-w-3xl text-[52px] leading-[1.05] font-medium tracking-tight text-ink sm:text-[64px]">
-        Stop scrubbing spare packs line by line.
+        Stop scrubbing spare parts line by line.
       </h1>
       <p className="mt-6 max-w-2xl text-[17px] leading-relaxed text-muted">
         Drop the OEM BOM. SpareScrub reads plant usage, sister equipment, and lead times, then
@@ -451,7 +451,7 @@ function Welcome({
             <Pill tone="copper">Demo plant data</Pill>
             <p className="serif mt-5 text-3xl leading-tight">New Line 3 weld cell. 4 robots. OEM wants a warehouse.</p>
             <p className="mt-3 text-sm leading-relaxed text-paper/65">
-              40-line integrator pack against 18 sister robots and 24 months of issues. See the 12-minute version of a 3-hour scrub.
+              40-line integrator BOM against 18 sister robots and 24 months of issues. See the 12-minute version of a 3-hour scrub.
             </p>
           </div>
           <button
@@ -480,7 +480,7 @@ function Analyzer({ step }: { step: number }) {
   return (
     <main className="mx-auto flex w-full max-w-xl flex-1 flex-col justify-center px-6 py-20">
       <p className="text-[12px] tracking-[0.18em] text-copper uppercase">Working</p>
-      <h2 className="serif mt-3 text-4xl">Reading the pack like a planner would.</h2>
+      <h2 className="serif mt-3 text-4xl">Reading the BOM like a planner would.</h2>
       <ol className="mt-10 space-y-3">
         {ANALYZE_STEPS.map((label, i) => {
           const done = i < step;
@@ -544,7 +544,7 @@ function BriefingView({
 
       <div className="mt-3 grid gap-3 sm:grid-cols-3">
         <div className="rounded-3xl border border-line/80 p-6">
-          <p className="text-[12px] text-muted uppercase tracking-wide">OEM pack</p>
+          <p className="text-[12px] text-muted uppercase tracking-wide">OEM BOM</p>
           <p className="serif mt-2 text-3xl">{money(briefing.oemSpend)}</p>
         </div>
         <div className="rounded-3xl border border-line/80 p-6">
@@ -926,7 +926,7 @@ function DoneView({
           onClick={onReset}
           className="inline-flex items-center gap-2 rounded-full border border-line px-6 py-3 text-sm"
         >
-          <RotateCcw size={16} /> New pack
+          <RotateCcw size={16} /> New BOM
         </button>
       </div>
     </main>

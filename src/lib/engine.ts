@@ -281,7 +281,7 @@ function bulletsFor(r: {
     out.push("No matching issues in the last 24 months of plant history.");
   }
   if (match.similarNote) out.push(match.similarNote);
-  out.push(`OEM spare pack asks for ${line.oemSuggested}. Model incremental buy is ${incremental}.`);
+  out.push(`OEM suggested qty is ${line.oemSuggested}. Model incremental buy is ${incremental}.`);
   out.push(`${line.leadTimeDays} day lead time · $${line.unitCost.toLocaleString()} each.`);
   return out;
 }
@@ -300,7 +300,7 @@ function rationaleFor(line: BomLine, match: UsageHit, incremental: number, criti
     return `${p.sisterAssets} sister machines, ${used} issues in 24 months, ${verb}. Recommend buying ${incremental} so the combined fleet stays inside a ${criticality}-criticality service level through a ${line.leadTimeDays}-day lead.`;
   }
   if (line.unitCost >= 5000) {
-    return `No plant history and a high ticket. Keep ${incremental} as a plant-wide insurance unit rather than matching the OEM pack of ${line.oemSuggested}.`;
+    return `No plant history and a high ticket. Keep ${incremental} as a plant-wide insurance unit rather than matching the OEM suggested qty of ${line.oemSuggested}.`;
   }
   if (incremental === 0) {
     return "Short lead and low downtime risk. Buy on demand rather than parking it in stores.";
@@ -409,7 +409,7 @@ export function buildBriefing(summary: ScrubSummary): Briefing {
         : `${needsReview} parts need a human. The rest can leave the room.`;
 
   const narrative = [
-    `OEM pack is ${parts.length} lines for ${summary.equipmentName}.`,
+    `OEM BOM is ${parts.length} lines for ${summary.equipmentName}.`,
     `Plant history from ${coveragePct}% of them — sister equipment on the floor already.`,
     `I would buy ${autoStock} without a meeting, leave ${autoSkip} alone (already on the shelf or commodity), and only put ${needsReview} in front of stores, trades, reliability, and purchasing.`,
     savings > 0
@@ -506,7 +506,7 @@ export function localAnswer(question: string, part: ScrubResult, summary: ScrubS
     return `${part.rationale}\n\n${part.bullets.join("\n")}`;
   }
   if (/oem|vendor|manufacturer pack/.test(q)) {
-    return `The OEM asked for ${part.line.oemSuggested}. That is typical spare-pack padding — one (or more) of everything, ignoring that ${part.match.plantPart ? `${part.match.plantPart.sisterAssets} sister machines already share stores` : "we can buy many of these on a short lead"}. Agreed qty is ${part.decidedQty}.`;
+    return `The OEM asked for ${part.line.oemSuggested}. That is typical spare-list padding — one (or more) of everything, ignoring that ${part.match.plantPart ? `${part.match.plantPart.sisterAssets} sister machines already share stores` : "we can buy many of these on a short lead"}. Agreed qty is ${part.decidedQty}.`;
   }
   if (/lead|lt\b|wait/.test(q)) {
     return `Lead time is ${part.line.leadTimeDays} days. Safety stock is ${part.safetyStock} and reorder point is ${part.reorderPoint}. ${part.line.leadTimeDays >= 45 ? "Long lead is why this is not a zero-stock item unless you accept a multi-week outage." : "Short enough that we can lean the shelf."}`;
@@ -525,7 +525,7 @@ export function localAnswer(question: string, part: ScrubResult, summary: ScrubS
     return `OEM line is $${part.oemCost.toLocaleString()}. Agreed buy is $${(part.decidedQty * part.line.unitCost).toLocaleString()}. Delta vs OEM: $${part.savingsVsOem.toLocaleString()}.`;
   }
   if (/similar|else|other/.test(q) && similar.length) {
-    return `Other ${part.line.manufacturer} lines in this pack: ${similar.map((s) => `${s.line.partNumber} (${s.incrementalStock} buy, ${s.decision.replace("_", " ")})`).join("; ")}.`;
+    return `Other ${part.line.manufacturer} lines in this BOM: ${similar.map((s) => `${s.line.partNumber} (${s.incrementalStock} buy, ${s.decision.replace("_", " ")})`).join("; ")}.`;
   }
 
   return [
@@ -533,7 +533,7 @@ export function localAnswer(question: string, part: ScrubResult, summary: ScrubS
     "",
     ...part.bullets,
     similar.length
-      ? `Related in this pack: ${similar.map((s) => s.line.partNumber).join(", ")}.`
+      ? `Related in this BOM: ${similar.map((s) => s.line.partNumber).join(", ")}.`
       : "",
   ]
     .filter(Boolean)

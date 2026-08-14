@@ -55,7 +55,7 @@ export async function POST(req: Request) {
                 usageAnnual: part.annualUsage,
                 trend: part.trend,
               },
-              pack: {
+              bom: {
                 equipment: summary.equipmentName,
                 lines: summary.parts.length,
               },

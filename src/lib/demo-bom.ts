@@ -1,12 +1,12 @@
 import type { BomLine } from "./types";
 
-/** OEM spare pack for a new 4-robot R-2000iD weld cell — Body Shop Line 3. */
+/** OEM spare-parts BOM for a new 4-robot R-2000iD weld cell — Body Shop Line 3. */
 export const DEMO_EQUIPMENT = {
   name: "Line 3 robotic weld cell",
-  oem: "FANUC / integrator pack",
+  oem: "FANUC / integrator BOM",
   machines: 4,
   area: "Body Shop",
-  fileName: "OEM_Spare_Pack_Line3_WeldCell.xlsx",
+  fileName: "OEM_Spare_BOM_Line3_WeldCell.xlsx",
 };
 
 export const demoBom: BomLine[] = [
