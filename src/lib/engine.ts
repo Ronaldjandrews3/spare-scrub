@@ -392,12 +392,12 @@ export function buildBriefing(summary: ScrubSummary): Briefing {
   const { parts } = summary;
   const autoStock = parts.filter((p) => p.decision === "auto_stock").length;
   const autoSkip = parts.filter((p) => p.decision === "auto_skip").length;
+  const alreadyCovered = parts.filter((p) => p.decision === "auto_skip" && p.onHand > 0).length;
   const needsReview = parts.filter((p) => p.decision === "needs_review").length;
   const oemSpend = parts.reduce((a, p) => a + p.oemCost, 0);
   const recommendedSpend = parts.reduce((a, p) => a + p.decidedQty * p.line.unitCost, 0);
   const covered = parts.filter((p) => p.match.quality !== "none").length;
   const coveragePct = parts.length ? Math.round((covered / parts.length) * 100) : 0;
-  // Old process: ~2 min per line with 4 people in the room.
   const meetingMinutesSaved = Math.round((autoStock + autoSkip) * 2);
 
   const savings = oemSpend - recommendedSpend;
@@ -409,26 +409,52 @@ export function buildBriefing(summary: ScrubSummary): Briefing {
         : `${needsReview} parts need a human. The rest can leave the room.`;
 
   const narrative = [
-    `OEM BOM is ${parts.length} lines for ${summary.equipmentName}.`,
-    `Plant history from ${coveragePct}% of them — sister equipment on the floor already.`,
-    `I would buy ${autoStock} without a meeting, leave ${autoSkip} alone (already on the shelf or commodity), and only put ${needsReview} in front of stores, trades, reliability, and purchasing.`,
+    `${parts.length} spare-part lines for ${summary.equipmentName}.`,
+    `Plant history matches ${coveragePct}% — sister equipment already on the floor.`,
+    autoStock
+      ? `Buy ${autoStock} obvious ${autoStock === 1 ? "part" : "parts"} without a meeting.`
+      : "No automatic buys — stores already covers the easy ones.",
+    `Leave ${autoSkip} alone (${alreadyCovered} already on the shelf, the rest are commodity).`,
+    `Only ${needsReview} ${needsReview === 1 ? "goes" : "go"} in front of stores, trades, reliability, and purchasing.`,
     savings > 0
       ? `If you take the model as-is, you buy $${Math.round(recommendedSpend).toLocaleString()} of spares instead of the OEM's $${Math.round(oemSpend).toLocaleString()} — $${Math.round(savings).toLocaleString()} not sitting on a shelf.`
       : `Recommended buy is $${Math.round(recommendedSpend).toLocaleString()} versus OEM $${Math.round(oemSpend).toLocaleString()}.`,
     `That is roughly ${meetingMinutesSaved} minutes of a four-team scrub you do not have to do.`,
   ].join(" ");
 
+  const agenda = parts
+    .filter((p) => p.decision === "needs_review")
+    .sort((a, b) => b.line.unitCost * b.line.oemSuggested - a.line.unitCost * a.line.oemSuggested)
+    .map((p) => ({
+      partNumber: p.line.partNumber,
+      description: p.line.description,
+      oemSuggested: p.line.oemSuggested,
+      buy: p.incrementalStock,
+      unitCost: p.line.unitCost,
+    }));
+
   return {
     headline,
     narrative,
     autoStock,
     autoSkip,
+    alreadyCovered,
     needsReview,
     oemSpend,
     recommendedSpend,
     savings,
     coveragePct,
     meetingMinutesSaved,
+    agenda,
+  };
+}
+
+export function applyAllPending(summary: ScrubSummary): ScrubSummary {
+  return {
+    ...summary,
+    parts: summary.parts.map((p) =>
+      p.action === "pending" ? applyDecision(p, p.incrementalStock, p.note) : p,
+    ),
   };
 }
 

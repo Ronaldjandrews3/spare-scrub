@@ -1,6 +1,6 @@
 "use client";
 
-import { useCallback, useEffect, useMemo, useRef, useState } from "react";
+import { Fragment, useCallback, useEffect, useMemo, useRef, useState } from "react";
 import {
   ArrowRight,
   Check,
@@ -19,13 +19,14 @@ import {
 } from "lucide-react";
 import { demoBom, DEMO_EQUIPMENT } from "@/lib/demo-bom";
 import {
+  applyAllPending,
   applyDecision,
   buildBriefing,
   exportDecisionCsv,
   localAnswer,
   scrubBom,
 } from "@/lib/engine";
-import { decisionLabel, money } from "@/lib/format";
+import { decisionLabel, money, partsPhrase } from "@/lib/format";
 import { bomToCsv, parseBomFile } from "@/lib/parse";
 import { PLANT_NAME } from "@/lib/plant";
 import type { Briefing, ScrubResult, ScrubSummary } from "@/lib/types";
@@ -106,7 +107,11 @@ export default function SpareScrubApp() {
   const [analyzeStep, setAnalyzeStep] = useState(0);
   const [filter, setFilter] = useState<"all" | "review" | "stock" | "skip">("all");
   const [query, setQuery] = useState("");
+  const [fleet, setFleet] = useState(4);
+  const [equipName, setEquipName] = useState("");
+  const [expandedPn, setExpandedPn] = useState<string | null>(null);
   const fileRef = useRef<HTMLInputElement>(null);
+  const analyzeTimer = useRef<number | null>(null);
 
   const reviewQueue = useMemo(
     () => summary?.parts.filter((p) => p.decision === "needs_review") ?? [],
@@ -119,20 +124,28 @@ export default function SpareScrubApp() {
     setError("");
     setStage("analyzing");
     setAnalyzeStep(0);
+    if (analyzeTimer.current) window.clearInterval(analyzeTimer.current);
     const result = scrubBom(lines, equipment, source);
     let i = 0;
-    const tick = window.setInterval(() => {
+    analyzeTimer.current = window.setInterval(() => {
       i += 1;
       setAnalyzeStep(i);
       if (i >= ANALYZE_STEPS.length) {
-        window.clearInterval(tick);
+        if (analyzeTimer.current) window.clearInterval(analyzeTimer.current);
+        analyzeTimer.current = null;
         setSummary(result);
         setBriefing(buildBriefing(result));
         setReviewIndex(0);
         setAskThread([]);
         window.setTimeout(() => setStage("briefing"), 380);
       }
-    }, 420);
+    }, 380);
+  }, []);
+
+  useEffect(() => {
+    return () => {
+      if (analyzeTimer.current) window.clearInterval(analyzeTimer.current);
+    };
   }, []);
 
   function updatePart(partNumber: string, next: ScrubResult) {
@@ -149,41 +162,53 @@ export default function SpareScrubApp() {
     const file = files?.[0];
     if (!file) return;
     try {
-      const lines = await parseBomFile(file, 4);
+      const lines = await parseBomFile(file, fleet);
       if (!lines.length) {
         setError("No part numbers found. Use a header row with Part Number.");
         return;
       }
-      runScrub(lines, file.name.replace(/\.[^.]+$/, ""), file.name);
+      const name = equipName.trim() || file.name.replace(/\.[^.]+$/, "");
+      runScrub(lines, name, file.name);
     } catch {
       setError("Could not read that file. Try CSV or Excel.");
     }
+  }
+
+  function jumpAfter(partNumber: string) {
+    setAskOpen(false);
+    setAskThread([]);
+    setReviewIndex((i) => {
+      const remaining = reviewQueue.filter((p) => p.line.partNumber !== partNumber && p.action === "pending");
+      if (!remaining.length) {
+        setStage("done");
+        return i;
+      }
+      const nextIdx = reviewQueue.findIndex((p) => p.line.partNumber === remaining[0].line.partNumber);
+      return nextIdx >= 0 ? nextIdx : i;
+    });
   }
 
   function acceptCurrent(qty?: number) {
     if (!current) return;
     const next = applyDecision(current, qty ?? current.decidedQty, current.note);
     updatePart(current.line.partNumber, next);
-    advanceReview();
+    jumpAfter(current.line.partNumber);
   }
 
   function skipCurrent() {
     if (!current) return;
     updatePart(current.line.partNumber, applyDecision(current, 0, current.note));
-    advanceReview();
+    jumpAfter(current.line.partNumber);
   }
 
-  function advanceReview() {
-    setAskOpen(false);
-    setAskThread([]);
-    setReviewIndex((i) => {
-      const next = i + 1;
-      if (next >= reviewQueue.length) {
-        setStage("done");
-        return i;
-      }
-      return next;
+  function acceptAllPending() {
+    setSummary((prev) => {
+      if (!prev) return prev;
+      const updated = applyAllPending(prev);
+      setBriefing(buildBriefing(updated));
+      return updated;
     });
+    setStage("done");
   }
 
   useEffect(() => {
@@ -209,7 +234,7 @@ export default function SpareScrubApp() {
     }
     window.addEventListener("keydown", onKey);
     return () => window.removeEventListener("keydown", onKey);
-  });
+  }, [stage, current, reviewQueue.length]);
 
   async function ask(part: ScrubResult, question: string) {
     const q = question.trim();
@@ -261,21 +286,30 @@ export default function SpareScrubApp() {
           </span>
           <span>
             <span className="serif block text-[17px] leading-none font-medium tracking-tight">SpareScrub</span>
-            <span className="text-[11px] tracking-wide text-muted">{PLANT_NAME}</span>
+            <span className="text-[11px] tracking-wide text-muted">
+              {summary ? summary.equipmentName : PLANT_NAME}
+            </span>
           </span>
         </button>
         <div className="flex items-center gap-2 text-[12px] text-muted">
           {summary && stage !== "welcome" && stage !== "analyzing" && (
             <>
-              <button type="button" className="rounded-full px-3 py-1.5 hover:bg-paper-2" onClick={() => setStage("briefing")}>
-                Briefing
-              </button>
-              <button type="button" className="rounded-full px-3 py-1.5 hover:bg-paper-2" onClick={() => setStage("review")}>
-                Review {pendingCount ? `(${pendingCount})` : ""}
-              </button>
-              <button type="button" className="rounded-full px-3 py-1.5 hover:bg-paper-2" onClick={() => setStage("table")}>
-                All parts
-              </button>
+              {(
+                [
+                  ["briefing", "Briefing"],
+                  ["review", `Review${pendingCount ? ` (${pendingCount})` : ""}`],
+                  ["table", "All parts"],
+                ] as const
+              ).map(([id, label]) => (
+                <button
+                  key={id}
+                  type="button"
+                  className={`rounded-full px-3 py-1.5 ${stage === id ? "bg-navy text-paper" : "hover:bg-paper-2"}`}
+                  onClick={() => setStage(id)}
+                >
+                  {label}
+                </button>
+              ))}
               <button
                 type="button"
                 className="inline-flex items-center gap-1.5 rounded-full bg-navy px-3 py-1.5 text-paper"
@@ -294,6 +328,10 @@ export default function SpareScrubApp() {
           setDragOver={setDragOver}
           error={error}
           fileRef={fileRef}
+          fleet={fleet}
+          setFleet={setFleet}
+          equipName={equipName}
+          setEquipName={setEquipName}
           onFiles={onFiles}
           onDemo={() => runScrub(demoBom, DEMO_EQUIPMENT.name, DEMO_EQUIPMENT.fileName)}
           onTemplate={() => downloadText("spare-scrub-template.csv", bomToCsv(demoBom))}
@@ -306,8 +344,20 @@ export default function SpareScrubApp() {
         <BriefingView
           summary={summary}
           briefing={briefing}
-          onReview={() => setStage(reviewQueue.length ? "review" : "done")}
+          onReview={() => {
+            const firstPending = reviewQueue.findIndex((p) => p.action === "pending");
+            setReviewIndex(firstPending >= 0 ? firstPending : 0);
+            setStage(reviewQueue.length ? "review" : "done");
+          }}
           onTable={() => setStage("table")}
+          onJump={(pn) => {
+            const idx = reviewQueue.findIndex((p) => p.line.partNumber === pn);
+            if (idx >= 0) {
+              setReviewIndex(idx);
+              setStage("review");
+            }
+          }}
+          onAcceptAll={pendingCount ? acceptAllPending : undefined}
         />
       )}
 
@@ -324,7 +374,7 @@ export default function SpareScrubApp() {
           askBusy={askBusy}
           setAskOpen={setAskOpen}
           setAskInput={setAskInput}
-          onAsk={() => ask(current, askInput)}
+          onAsk={(q) => ask(current, q || askInput)}
           onQty={(qty) => updatePart(current.line.partNumber, applyDecision(current, qty, current.note))}
           onNote={(note) => updatePart(current.line.partNumber, { ...current, note })}
           onAccept={() => acceptCurrent()}
@@ -357,9 +407,20 @@ export default function SpareScrubApp() {
           query={query}
           setQuery={setQuery}
           filtered={filtered}
+          expandedPn={expandedPn}
+          setExpandedPn={setExpandedPn}
           onQty={(pn, qty) => {
             const part = summary.parts.find((p) => p.line.partNumber === pn);
             if (part) updatePart(pn, applyDecision(part, qty, part.note));
+          }}
+          onReviewPart={(pn) => {
+            const idx = reviewQueue.findIndex((p) => p.line.partNumber === pn);
+            if (idx >= 0) {
+              setReviewIndex(idx);
+              setStage("review");
+            } else {
+              setExpandedPn(pn);
+            }
           }}
         />
       )}
@@ -373,6 +434,8 @@ export default function SpareScrubApp() {
             setStage("welcome");
             setSummary(null);
           }}
+          onReview={() => setStage("review")}
+          pendingCount={pendingCount}
         />
       )}
     </div>
@@ -384,6 +447,10 @@ function Welcome({
   setDragOver,
   error,
   fileRef,
+  fleet,
+  setFleet,
+  equipName,
+  setEquipName,
   onFiles,
   onDemo,
   onTemplate,
@@ -392,6 +459,10 @@ function Welcome({
   setDragOver: (v: boolean) => void;
   error: string;
   fileRef: React.RefObject<HTMLInputElement | null>;
+  fleet: number;
+  setFleet: (n: number) => void;
+  equipName: string;
+  setEquipName: (s: string) => void;
   onFiles: (files: FileList | null) => void;
   onDemo: () => void;
   onTemplate: () => void;
@@ -407,42 +478,79 @@ function Welcome({
         auto-stocks the obvious, skips the noise, and puts only the expensive arguments in the room.
       </p>
 
-      <div className="mt-12 grid gap-6 lg:grid-cols-[1.2fr_0.8fr]">
-        <div
-          onDragOver={(e) => {
-            e.preventDefault();
-            setDragOver(true);
-          }}
-          onDragLeave={() => setDragOver(false)}
-          onDrop={(e) => {
-            e.preventDefault();
-            setDragOver(false);
-            onFiles(e.dataTransfer.files);
-          }}
-          onClick={() => fileRef.current?.click()}
-          className={`group relative cursor-pointer overflow-hidden rounded-3xl border border-dashed px-8 py-14 transition ${
-            dragOver ? "border-copper bg-copper/8" : "border-line bg-white/50 hover:border-copper/50 hover:bg-white/80"
-          }`}
-        >
-          <div className="pointer-events-none absolute inset-0 grain opacity-[0.07]" />
-          <input
-            ref={fileRef}
-            type="file"
-            accept=".csv,.xlsx,.xls"
-            className="hidden"
-            onChange={(e) => onFiles(e.target.files)}
-          />
-          <div className="flex flex-col items-start gap-4">
-            <span className="grid h-12 w-12 place-items-center rounded-2xl bg-navy text-paper">
-              <Upload size={20} />
-            </span>
-            <div>
-              <p className="text-lg font-medium">Drop a spare-parts BOM</p>
-              <p className="mt-1 text-sm text-muted">CSV or Excel. Part Number is the only required column.</p>
+      <ol className="mt-10 grid gap-3 sm:grid-cols-3">
+        {[
+          ["1", "Drop the BOM", "CSV or Excel. Part number is enough."],
+          ["2", "We match history", "Sister machines, 24 months of issues, what’s already on the shelf."],
+          ["3", "You decide the rest", "Only the expensive, long-lead, or unknown parts make the agenda."],
+        ].map(([n, t, d]) => (
+          <li key={n} className="rounded-2xl bg-white/55 px-4 py-4">
+            <p className="text-[11px] tracking-wide text-copper uppercase">Step {n}</p>
+            <p className="mt-1 font-medium">{t}</p>
+            <p className="mt-1 text-sm text-muted">{d}</p>
+          </li>
+        ))}
+      </ol>
+
+      <div className="mt-10 grid gap-6 lg:grid-cols-[1.2fr_0.8fr]">
+        <div className="flex flex-col gap-4">
+          <div className="grid gap-3 sm:grid-cols-2">
+            <label className="text-sm">
+              <span className="mb-1.5 block text-[11px] tracking-wide text-muted uppercase">Equipment name</span>
+              <input
+                value={equipName}
+                onChange={(e) => setEquipName(e.target.value)}
+                placeholder="Line 3 weld cell"
+                className="w-full rounded-2xl border border-line bg-white/70 px-3 py-2.5 text-sm outline-none focus:border-copper"
+              />
+            </label>
+            <label className="text-sm">
+              <span className="mb-1.5 block text-[11px] tracking-wide text-muted uppercase">Machines on this BOM</span>
+              <input
+                type="number"
+                min={1}
+                value={fleet}
+                onChange={(e) => setFleet(Math.max(1, Number(e.target.value) || 1))}
+                className="w-full rounded-2xl border border-line bg-white/70 px-3 py-2.5 text-sm outline-none focus:border-copper"
+              />
+            </label>
+          </div>
+          <div
+            onDragOver={(e) => {
+              e.preventDefault();
+              setDragOver(true);
+            }}
+            onDragLeave={() => setDragOver(false)}
+            onDrop={(e) => {
+              e.preventDefault();
+              setDragOver(false);
+              onFiles(e.dataTransfer.files);
+            }}
+            onClick={() => fileRef.current?.click()}
+            className={`group relative cursor-pointer overflow-hidden rounded-3xl border border-dashed px-8 py-12 transition ${
+              dragOver ? "border-copper bg-copper/8" : "border-line bg-white/50 hover:border-copper/50 hover:bg-white/80"
+            }`}
+          >
+            <div className="pointer-events-none absolute inset-0 grain opacity-[0.07]" />
+            <input
+              ref={fileRef}
+              type="file"
+              accept=".csv,.xlsx,.xls"
+              className="hidden"
+              onChange={(e) => onFiles(e.target.files)}
+            />
+            <div className="flex flex-col items-start gap-4">
+              <span className="grid h-12 w-12 place-items-center rounded-2xl bg-navy text-paper">
+                <Upload size={20} />
+              </span>
+              <div>
+                <p className="text-lg font-medium">Drop a spare-parts BOM</p>
+                <p className="mt-1 text-sm text-muted">CSV or Excel. Part Number is the only required column.</p>
+              </div>
+              <span className="inline-flex items-center gap-2 text-sm text-copper-2">
+                Browse files <ArrowRight size={14} />
+              </span>
             </div>
-            <span className="inline-flex items-center gap-2 text-sm text-copper-2">
-              Browse files <ArrowRight size={14} />
-            </span>
           </div>
         </div>
 
@@ -451,7 +559,7 @@ function Welcome({
             <Pill tone="copper">Demo plant data</Pill>
             <p className="serif mt-5 text-3xl leading-tight">New Line 3 weld cell. 4 robots. OEM wants a warehouse.</p>
             <p className="mt-3 text-sm leading-relaxed text-paper/65">
-              40-line integrator BOM against 18 sister robots and 24 months of issues. See the 12-minute version of a 3-hour scrub.
+              40 spare-part lines against 18 sister robots and 24 months of issues. See the 12-minute version of a 3-hour scrub.
             </p>
           </div>
           <button
@@ -470,7 +578,7 @@ function Welcome({
         <button type="button" onClick={onTemplate} className="inline-flex items-center gap-2 hover:text-ink">
           <FileSpreadsheet size={15} /> Download a template (prefilled demo BOM)
         </button>
-        <span>Matches {PLANT_NAME} · no login · nothing leaves this machine unless you add an API key</span>
+        <span>Matches {PLANT_NAME} · nothing leaves this machine unless you add an API key</span>
       </div>
     </main>
   );
@@ -513,21 +621,26 @@ function BriefingView({
   briefing,
   onReview,
   onTable,
+  onJump,
+  onAcceptAll,
 }: {
   summary: ScrubSummary;
   briefing: Briefing;
   onReview: () => void;
   onTable: () => void;
+  onJump: (pn: string) => void;
+  onAcceptAll?: () => void;
 }) {
+  const oemShare = briefing.oemSpend > 0 ? Math.min(100, (briefing.recommendedSpend / briefing.oemSpend) * 100) : 0;
   const stats = [
     { label: "Buy without a meeting", value: briefing.autoStock, hint: "clear history, obvious call" },
-    { label: "Leave on the shelf", value: briefing.autoSkip, hint: "already covered or commodity" },
+    { label: "Leave on the shelf", value: briefing.autoSkip, hint: `${briefing.alreadyCovered} already covered` },
     { label: "Needs a human", value: briefing.needsReview, hint: "the actual agenda" },
   ];
   return (
     <main className="mx-auto w-full max-w-5xl px-6 py-12">
       <p className="text-[12px] tracking-[0.18em] text-copper uppercase">
-        {summary.sourceName} · {summary.parts.length} lines
+        {summary.equipmentName} · {partsPhrase(summary.parts.length, "line")}
       </p>
       <h2 className="serif mt-3 max-w-3xl text-4xl leading-tight sm:text-5xl">{briefing.headline}</h2>
       <p className="mt-6 max-w-3xl text-[17px] leading-relaxed text-muted">{briefing.narrative}</p>
@@ -542,20 +655,47 @@ function BriefingView({
         ))}
       </div>
 
-      <div className="mt-3 grid gap-3 sm:grid-cols-3">
-        <div className="rounded-3xl border border-line/80 p-6">
-          <p className="text-[12px] text-muted uppercase tracking-wide">OEM BOM</p>
-          <p className="serif mt-2 text-3xl">{money(briefing.oemSpend)}</p>
+      <div className="mt-3 rounded-3xl border border-line/80 p-6">
+        <div className="flex flex-wrap items-end justify-between gap-4">
+          <div>
+            <p className="text-[12px] text-muted uppercase tracking-wide">OEM ask vs recommended buy</p>
+            <p className="serif mt-2 text-3xl">
+              {money(briefing.recommendedSpend)}
+              <span className="ml-2 text-xl text-muted">/ {money(briefing.oemSpend)}</span>
+            </p>
+          </div>
+          <p className="text-sm text-sage">{money(Math.max(0, briefing.savings))} not on a shelf</p>
         </div>
-        <div className="rounded-3xl border border-line/80 p-6">
-          <p className="text-[12px] text-muted uppercase tracking-wide">Recommended buy</p>
-          <p className="serif mt-2 text-3xl">{money(briefing.recommendedSpend)}</p>
-        </div>
-        <div className="rounded-3xl border border-line/80 p-6">
-          <p className="text-[12px] text-muted uppercase tracking-wide">Not on a shelf</p>
-          <p className="serif mt-2 text-3xl text-sage">{money(Math.max(0, briefing.savings))}</p>
+        <div className="mt-4 h-2 overflow-hidden rounded-full bg-paper-2">
+          <div className="h-full rounded-full bg-sage" style={{ width: `${Math.max(oemShare, 4)}%` }} />
         </div>
       </div>
+
+      {briefing.agenda.length > 0 && (
+        <div className="mt-8">
+          <p className="text-[12px] tracking-wide text-muted uppercase">Meeting agenda</p>
+          <ul className="mt-3 divide-y divide-line/70 overflow-hidden rounded-3xl border border-line bg-white/70">
+            {briefing.agenda.map((item) => (
+              <li key={item.partNumber}>
+                <button
+                  type="button"
+                  onClick={() => onJump(item.partNumber)}
+                  className="flex w-full items-center justify-between gap-4 px-4 py-3 text-left hover:bg-paper/80"
+                >
+                  <span>
+                    <span className="font-mono text-[13px]">{item.partNumber}</span>
+                    <span className="ml-2 text-sm text-muted">{item.description}</span>
+                  </span>
+                  <span className="shrink-0 text-sm text-muted">
+                    OEM {item.oemSuggested} → buy {item.buy}
+                    <span className="ml-2 hidden sm:inline">{money(item.unitCost)}</span>
+                  </span>
+                </button>
+              </li>
+            ))}
+          </ul>
+        </div>
+      )}
 
       <div className="mt-10 flex flex-wrap gap-3">
         <button
@@ -563,18 +703,23 @@ function BriefingView({
           onClick={onReview}
           className="inline-flex items-center gap-2 rounded-full bg-copper px-6 py-3 text-sm font-medium text-white hover:bg-copper-2"
         >
-          {briefing.needsReview ? `Review the ${briefing.needsReview}` : "See the result"} <ArrowRight size={16} />
+          {briefing.needsReview ? `Review ${partsPhrase(briefing.needsReview)}` : "See the result"} <ArrowRight size={16} />
         </button>
         <button
           type="button"
           onClick={onTable}
           className="rounded-full border border-line bg-white/60 px-6 py-3 text-sm hover:bg-white"
         >
-          Browse every line
+          Browse every part
         </button>
+        {onAcceptAll && (
+          <button type="button" onClick={onAcceptAll} className="rounded-full px-6 py-3 text-sm text-muted hover:text-ink">
+            Accept remaining as modeled
+          </button>
+        )}
       </div>
       <p className="mt-6 text-sm text-muted">
-        {briefing.coveragePct}% of lines matched plant history · ~{briefing.meetingMinutesSaved} minutes of meeting avoided
+        {briefing.coveragePct}% of parts matched plant history · ~{briefing.meetingMinutesSaved} minutes of meeting avoided
       </p>
     </main>
   );
@@ -610,7 +755,7 @@ function ReviewView({
   askBusy: boolean;
   setAskOpen: (v: boolean) => void;
   setAskInput: (v: string) => void;
-  onAsk: () => void;
+  onAsk: (q?: string) => void;
   onQty: (qty: number) => void;
   onNote: (note: string) => void;
   onAccept: () => void;
@@ -619,12 +764,17 @@ function ReviewView({
   onNext: () => void;
 }) {
   const usage = current.match.plantPart?.usage24mo ?? [];
+  const progress = total ? ((index + (current.action === "pending" ? 0 : 1)) / total) * 100 : 0;
+  const prompts = ["Why this qty?", "What does history say?", "Why not the OEM qty?"];
   return (
     <main className="mx-auto grid w-full max-w-6xl flex-1 grid-cols-1 gap-8 px-6 py-8 lg:grid-cols-[1.15fr_0.85fr]">
       <section className="rounded-3xl bg-white/75 p-8 shadow-sm">
-        <div className="flex items-center justify-between gap-4">
+        <div className="h-1 overflow-hidden rounded-full bg-paper-2">
+          <div className="h-full bg-copper transition-all" style={{ width: `${Math.max(progress, 8)}%` }} />
+        </div>
+        <div className="mt-4 flex items-center justify-between gap-4">
           <p className="text-[12px] tracking-[0.16em] text-muted uppercase">
-            {index + 1} of {total} · {pendingCount} still open
+            {index + 1} of {total} · {partsPhrase(pendingCount)} still open
           </p>
           <div className="flex items-center gap-1">
             <button type="button" className="rounded-full p-2 hover:bg-paper-2" onClick={onPrev} aria-label="Previous">
@@ -636,7 +786,9 @@ function ReviewView({
           </div>
         </div>
         <div className="mt-4 flex flex-wrap gap-2">
-          <Pill tone="rose">Needs a human</Pill>
+          <Pill tone={current.action === "pending" ? "rose" : "sage"}>
+            {current.action === "pending" ? "Needs a human" : decisionLabel(current.action)}
+          </Pill>
           <Pill tone={current.criticality === "high" ? "rose" : current.criticality === "medium" ? "gold" : "default"}>
             {current.criticality} criticality
           </Pill>
@@ -749,16 +901,27 @@ function ReviewView({
             </span>
             {askOpen ? <X size={16} /> : <Sparkles size={16} className="text-copper" />}
           </button>
+          <div className="mt-3 flex flex-wrap gap-1.5">
+            {prompts.map((p) => (
+              <button
+                key={p}
+                type="button"
+                onClick={() => {
+                  setAskOpen(true);
+                  onAsk(p);
+                }}
+                className="rounded-full bg-paper px-2.5 py-1 text-[11px] text-muted hover:text-ink"
+              >
+                {p}
+              </button>
+            ))}
+          </div>
           {askOpen && (
             <div className="mt-4">
               <div className="max-h-48 space-y-3 overflow-auto text-sm">
-                {askThread.length === 0 && (
-                  <p className="text-muted">
-                    Try “why not the OEM qty?” or “what does history say?”
-                  </p>
-                )}
+                {askThread.length === 0 && <p className="text-muted">Ask anything about this part.</p>}
                 {askThread.map((t) => (
-                  <div key={t.q}>
+                  <div key={t.q + t.a.slice(0, 12)}>
                     <p className="font-medium">{t.q}</p>
                     <p className="mt-1 whitespace-pre-wrap text-muted">{t.a}</p>
                   </div>
@@ -797,7 +960,10 @@ function TableView({
   query,
   setQuery,
   filtered,
+  expandedPn,
+  setExpandedPn,
   onQty,
+  onReviewPart,
 }: {
   summary: ScrubSummary;
   briefing: Briefing;
@@ -806,15 +972,18 @@ function TableView({
   query: string;
   setQuery: (q: string) => void;
   filtered: ScrubResult[];
+  expandedPn: string | null;
+  setExpandedPn: (pn: string | null) => void;
   onQty: (pn: string, qty: number) => void;
+  onReviewPart: (pn: string) => void;
 }) {
   return (
     <main className="mx-auto w-full max-w-6xl px-6 py-8">
       <div className="flex flex-wrap items-end justify-between gap-4">
         <div>
-          <h2 className="serif text-3xl">Every line</h2>
+          <h2 className="serif text-3xl">Every part</h2>
           <p className="mt-1 text-sm text-muted">
-            {money(briefing.recommendedSpend)} recommended vs {money(briefing.oemSpend)} OEM
+            {money(briefing.recommendedSpend)} recommended vs {money(briefing.oemSpend)} OEM · {partsPhrase(filtered.length)} shown
           </p>
         </div>
         <input
@@ -829,8 +998,8 @@ function TableView({
           [
             ["all", "All"],
             ["review", "Review"],
-            ["stock", "Auto-stock"],
-            ["skip", "Skip"],
+            ["stock", "Buy"],
+            ["skip", "On shelf"],
           ] as const
         ).map(([id, label]) => (
           <button
@@ -843,9 +1012,9 @@ function TableView({
           </button>
         ))}
       </div>
-      <div className="mt-6 overflow-hidden rounded-3xl border border-line bg-white/70">
-        <table className="w-full text-left text-sm">
-          <thead className="bg-paper-2/80 text-[11px] tracking-wide text-muted uppercase">
+      <div className="mt-6 overflow-auto rounded-3xl border border-line bg-white/70">
+        <table className="w-full min-w-[720px] text-left text-sm">
+          <thead className="sticky top-0 bg-paper-2/95 text-[11px] tracking-wide text-muted uppercase">
             <tr>
               <th className="px-4 py-3 font-medium">Part</th>
               <th className="px-4 py-3 font-medium">OEM</th>
@@ -853,37 +1022,62 @@ function TableView({
               <th className="px-4 py-3 font-medium">On hand</th>
               <th className="px-4 py-3 font-medium">Call</th>
               <th className="px-4 py-3 font-medium">Cost</th>
+              <th className="px-4 py-3 font-medium">Vs OEM</th>
             </tr>
           </thead>
           <tbody>
             {filtered.map((p) => (
-              <tr key={p.line.partNumber} className="border-t border-line/70">
-                <td className="px-4 py-3">
-                  <p className="font-mono text-[13px]">{p.line.partNumber}</p>
-                  <p className="text-muted">{p.line.description}</p>
-                </td>
-                <td className="px-4 py-3">{p.line.oemSuggested}</td>
-                <td className="px-4 py-3">
-                  <input
-                    type="number"
-                    min={0}
-                    value={p.decidedQty}
-                    onChange={(e) => onQty(p.line.partNumber, Number(e.target.value))}
-                    className="w-16 rounded-md border border-line bg-paper px-2 py-1"
-                  />
-                </td>
-                <td className="px-4 py-3">{p.onHand}</td>
-                <td className="px-4 py-3">
-                  <Pill
-                    tone={
-                      p.decision === "needs_review" ? "rose" : p.decision === "auto_stock" ? "sage" : "default"
-                    }
-                  >
-                    {decisionLabel(p.action === "pending" ? p.decision : p.action)}
-                  </Pill>
-                </td>
-                <td className="px-4 py-3">{money(p.decidedQty * p.line.unitCost)}</td>
-              </tr>
+              <Fragment key={p.line.partNumber}>
+                <tr
+                  className="cursor-pointer border-t border-line/70 hover:bg-paper/50"
+                  onClick={() => setExpandedPn(expandedPn === p.line.partNumber ? null : p.line.partNumber)}
+                >
+                  <td className="px-4 py-3">
+                    <p className="font-mono text-[13px]">{p.line.partNumber}</p>
+                    <p className="text-muted">{p.line.description}</p>
+                  </td>
+                  <td className="px-4 py-3">{p.line.oemSuggested}</td>
+                  <td className="px-4 py-3" onClick={(e) => e.stopPropagation()}>
+                    <input
+                      type="number"
+                      min={0}
+                      value={p.decidedQty}
+                      onChange={(e) => onQty(p.line.partNumber, Number(e.target.value))}
+                      className="w-16 rounded-md border border-line bg-paper px-2 py-1"
+                    />
+                  </td>
+                  <td className="px-4 py-3">{p.onHand}</td>
+                  <td className="px-4 py-3">
+                    <Pill
+                      tone={
+                        p.decision === "needs_review" ? "rose" : p.decision === "auto_stock" ? "sage" : "default"
+                      }
+                    >
+                      {decisionLabel(p.action === "pending" ? p.decision : p.action)}
+                    </Pill>
+                  </td>
+                  <td className="px-4 py-3">{money(p.decidedQty * p.line.unitCost)}</td>
+                  <td className={`px-4 py-3 ${p.savingsVsOem > 0 ? "text-sage" : "text-muted"}`}>
+                    {p.savingsVsOem > 0 ? money(p.savingsVsOem) : "—"}
+                  </td>
+                </tr>
+                {expandedPn === p.line.partNumber && (
+                  <tr className="border-t border-line/40 bg-paper/40">
+                    <td colSpan={7} className="px-4 py-3 text-sm text-muted">
+                      <p className="text-ink">{p.rationale}</p>
+                      {p.decision === "needs_review" && (
+                        <button
+                          type="button"
+                          className="mt-2 text-copper-2 hover:underline"
+                          onClick={() => onReviewPart(p.line.partNumber)}
+                        >
+                          Open in review
+                        </button>
+                      )}
+                    </td>
+                  </tr>
+                )}
+              </Fragment>
             ))}
           </tbody>
         </table>
@@ -897,22 +1091,46 @@ function DoneView({
   briefing,
   onExport,
   onReset,
+  onReview,
+  pendingCount,
 }: {
   summary: ScrubSummary;
   briefing: Briefing;
   onExport: () => void;
   onReset: () => void;
+  onReview: () => void;
+  pendingCount: number;
 }) {
-  const bought = summary.parts.filter((p) => p.decidedQty > 0).length;
+  const buys = summary.parts.filter((p) => p.decidedQty > 0);
   const agreedCost = summary.parts.reduce((a, p) => a + p.decidedQty * p.line.unitCost, 0);
   return (
-    <main className="mx-auto flex w-full max-w-2xl flex-1 flex-col justify-center px-6 py-20">
+    <main className="mx-auto flex w-full max-w-2xl flex-1 flex-col justify-center px-6 py-16">
       <p className="text-[12px] tracking-[0.18em] text-copper uppercase">Scrub closed</p>
       <h2 className="serif mt-3 text-5xl leading-tight">The room can go back to work.</h2>
       <p className="mt-5 text-lg text-muted">
-        {bought} parts to buy for {summary.equipmentName}. {money(agreedCost)} against an OEM ask of{" "}
+        {partsPhrase(buys.length)} to buy for {summary.equipmentName}. {money(agreedCost)} against an OEM ask of{" "}
         {money(briefing.oemSpend)}.
       </p>
+      {pendingCount > 0 && (
+        <button type="button" onClick={onReview} className="mt-4 text-left text-sm text-rose hover:underline">
+          {partsPhrase(pendingCount)} still open — back to review
+        </button>
+      )}
+      {buys.length > 0 && (
+        <ul className="mt-8 divide-y divide-line/70 overflow-hidden rounded-3xl border border-line bg-white/70">
+          {buys.map((p) => (
+            <li key={p.line.partNumber} className="flex items-center justify-between gap-3 px-4 py-2.5 text-sm">
+              <span>
+                <span className="font-mono text-[13px]">{p.line.partNumber}</span>
+                <span className="ml-2 text-muted">{p.line.description}</span>
+              </span>
+              <span className="shrink-0">
+                {p.decidedQty} · {money(p.decidedQty * p.line.unitCost)}
+              </span>
+            </li>
+          ))}
+        </ul>
+      )}
       <div className="mt-10 flex flex-wrap gap-3">
         <button
           type="button"

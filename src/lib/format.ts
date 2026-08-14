@@ -15,9 +15,13 @@ export function pct(n: number): string {
   return `${Math.round(n)}%`;
 }
 
+export function partsPhrase(n: number, word = "part"): string {
+  return `${n} ${word}${n === 1 ? "" : "s"}`;
+}
+
 export function decisionLabel(d: string): string {
-  if (d === "auto_stock") return "Auto-stock";
-  if (d === "auto_skip") return "Skip";
+  if (d === "auto_stock") return "Buy";
+  if (d === "auto_skip") return "On shelf";
   if (d === "needs_review") return "Needs review";
   if (d === "accepted") return "Accepted";
   if (d === "adjusted") return "Adjusted";

@@ -86,10 +86,18 @@ export type Briefing = {
   narrative: string;
   autoStock: number;
   autoSkip: number;
+  alreadyCovered: number;
   needsReview: number;
   oemSpend: number;
   recommendedSpend: number;
   savings: number;
   coveragePct: number;
   meetingMinutesSaved: number;
+  agenda: {
+    partNumber: string;
+    description: string;
+    oemSuggested: number;
+    buy: number;
+    unitCost: number;
+  }[];
 };
