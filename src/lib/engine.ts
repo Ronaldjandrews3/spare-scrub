@@ -1,4 +1,5 @@
 import { plantCatalog } from "./plant";
+import { csvSafe } from "./format";
 import type {
   BomLine,
   Briefing,
@@ -50,7 +51,7 @@ function trendFrom(months: number[]): Trend {
   const mid = Math.floor(months.length / 2);
   const first = mean(months.slice(0, mid));
   const second = mean(months.slice(mid));
-  if (first < 0.05 && second < 0.05) return "stable";
+  if (first < 0.05 && second < 0.05) return months.every((m) => m === 0) ? "none" : "stable";
   if (second > first * 1.25) return "rising";
   if (second < first * 0.75) return "falling";
   return "stable";
@@ -70,9 +71,13 @@ const INDEX = catalogIndex();
 
 function matchPlant(line: BomLine): UsageHit {
   const key = normalizePn(line.partNumber);
-  const exact = INDEX.byNorm.get(key) ?? INDEX.byAlias.get(key);
-  if (exact) {
-    return hitFromPlant(exact, "exact");
+  const direct = INDEX.byNorm.get(key);
+  if (direct) {
+    return hitFromPlant(direct, "exact");
+  }
+  const aliased = INDEX.byAlias.get(key);
+  if (aliased) {
+    return hitFromPlant(aliased, "alias");
   }
 
   const lineTok = tokens(`${line.description} ${line.manufacturer}`);
@@ -186,12 +191,17 @@ function stockLevels(opts: {
   const min = recommended === 0 ? 0 : Math.max(category === "consumable" ? ceil(demand) : 0, ceil(safety) || (incremental > 0 ? 1 : 0));
   const max = recommended === 0 ? 0 : recommended + Math.max(1, ceil(demand));
 
+  let rop = recommended === 0 ? 0 : ceil(ltd + safety);
+  // The reorder point must never sit below the minimum, or a buyer acting on it
+  // would immediately violate the min they were just handed.
+  if (rop > 0 && min > rop) rop = min;
+
   return {
     recommended,
     safety: ceil(safety),
     min,
     max,
-    rop: recommended === 0 ? 0 : ceil(ltd + safety),
+    rop,
     incremental,
   };
 }
@@ -220,7 +230,14 @@ function decide(args: {
     return { decision: "auto_skip", reasons: ["No stocking value beyond what is already on the shelf."] };
   }
   if (incremental === 0 && match.quality !== "none" && !expensive && !longLead) {
-    return { decision: "auto_skip", reasons: ["Sister equipment already covers this part in stores."] };
+    return {
+      decision: "auto_skip",
+      reasons: [
+        (match.plantPart?.onHand ?? 0) > 0
+          ? "Sister equipment already covers this part in stores."
+          : `Rare ${Math.round(match.annualUsage * 10) / 10}/yr demand, short lead — buy on demand rather than stocking.`,
+      ],
+    };
   }
 
   if (unique) reasons.push("No plant history for this part number");
@@ -290,10 +307,15 @@ function rationaleFor(line: BomLine, match: UsageHit, incremental: number, criti
   const p = match.plantPart;
   const used = p ? p.usage24mo.reduce((a, b) => a + b, 0) : 0;
   if (line.category === "hardware") {
-    return "Fastener / commodity. Do not open a min-max for the new cell — pull from existing hardware bins.";
+    return incremental > 0
+      ? `Commodity hardware stores already carries. If crews keep walking for it, put ${incremental} in the cell bins instead of opening a min-max.`
+      : "Fastener / commodity. Do not open a min-max for the new cell — pull from existing hardware bins.";
   }
   if (p && incremental === 0) {
-    return `Stores already holds ${p.onHand} for a ${p.sisterAssets}-machine sister fleet that used ${used} in two years. Adding ${line.machinesInService} machines does not justify another buy.`;
+    if (p.onHand > 0) {
+      return `Stores already holds ${p.onHand} for a ${p.sisterAssets}-machine sister fleet that used ${used} in two years. Adding ${line.machinesInService} machines does not justify another buy.`;
+    }
+    return `Stores shows 0 on hand, but ${p.sisterAssets} sister machines drew only ${used} in two years. Stock nothing and buy on demand.`;
   }
   if (p) {
     const verb = match.trend === "rising" ? "usage is climbing" : match.trend === "falling" ? "usage is easing" : "usage is steady";
@@ -316,7 +338,9 @@ export function scrubBom(lines: BomLine[], equipmentName: string, sourceName: st
     const sister = p?.sisterAssets ?? 0;
     const onHand = p?.onHand ?? 0;
     const monthly = match.monthlyUsage;
-    const std = match.stdDevMonthly || monthly * 0.4;
+    // A real zero is a real zero: a part with months of all-zero usage has a
+    // genuine 0 std dev. The safety formula already floors sigma at demand * 0.35.
+    const std = match.stdDevMonthly;
     const criticality = classifyCriticality(line, monthly, installedNew + sister * line.qtyPerMachine);
     const levels = stockLevels({
       monthly,
@@ -393,7 +417,9 @@ export function buildBriefing(summary: ScrubSummary): Briefing {
   const autoStock = parts.filter((p) => p.decision === "auto_stock").length;
   const autoSkip = parts.filter((p) => p.decision === "auto_skip").length;
   const alreadyCovered = parts.filter((p) => p.decision === "auto_skip" && p.onHand > 0).length;
-  const needsReview = parts.filter((p) => p.decision === "needs_review").length;
+  // The briefing tracks outstanding user work, not the model's original split —
+  // once every flagged part has been accepted or skipped, nothing needs a human.
+  const needsReview = parts.filter((p) => p.action === "pending").length;
   const oemSpend = parts.reduce((a, p) => a + p.oemCost, 0);
   const recommendedSpend = parts.reduce((a, p) => a + p.decidedQty * p.line.unitCost, 0);
   const covered = parts.filter((p) => p.match.quality !== "none").length;
@@ -423,7 +449,7 @@ export function buildBriefing(summary: ScrubSummary): Briefing {
   ].join(" ");
 
   const agenda = parts
-    .filter((p) => p.decision === "needs_review")
+    .filter((p) => p.action === "pending")
     .sort((a, b) => b.line.unitCost * b.line.oemSuggested - a.line.unitCost * a.line.oemSuggested)
     .map((p) => ({
       partNumber: p.line.partNumber,
@@ -458,8 +484,17 @@ export function applyAllPending(summary: ScrubSummary): ScrubSummary {
   };
 }
 
+/** Cap agreed quantities so NaN/Infinity or fat-fingered input can't poison the export. */
+export const MAX_DECIDED_QTY = 100000;
+
 export function applyDecision(part: ScrubResult, qty: number, note = ""): ScrubResult {
-  const decidedQty = Math.max(0, Math.round(qty));
+  const rounded = Math.round(qty);
+  const decidedQty =
+    Number.isFinite(rounded)
+      ? Math.max(0, Math.min(MAX_DECIDED_QTY, rounded))
+      : rounded > 0
+        ? MAX_DECIDED_QTY
+        : 0;
   const action: ScrubResult["action"] =
     decidedQty === 0 ? "skipped" : decidedQty === part.incrementalStock ? "accepted" : "adjusted";
   return {
@@ -483,6 +518,7 @@ export function exportDecisionCsv(summary: ScrubSummary): string {
     "Recommended Buy",
     "Agreed Qty",
     "Decision",
+    "Status",
     "Min",
     "Max",
     "Reorder Point",
@@ -504,6 +540,7 @@ export function exportDecisionCsv(summary: ScrubSummary): string {
       p.onHand,
       p.incrementalStock,
       p.decidedQty,
+      p.decision,
       p.action,
       p.minStock,
       p.maxStock,
@@ -516,16 +553,20 @@ export function exportDecisionCsv(summary: ScrubSummary): string {
       p.rationale,
       p.note,
     ]
-      .map((v) => `"${String(v).replace(/"/g, '""')}"`)
+      .map((v) => csvSafe(String(v)))
       .join(","),
   );
-  return [headers.join(","), ...rows].join("\n");
+  return [headers.map((h) => csvSafe(h)).join(","), ...rows].join("\n");
 }
 
 export function localAnswer(question: string, part: ScrubResult, summary: ScrubSummary): string {
   const q = question.toLowerCase();
   const similar = summary.parts
-    .filter((p) => p.line.manufacturer === part.line.manufacturer && p.line.partNumber !== part.line.partNumber)
+    .filter(
+      (p) =>
+        p.line.manufacturer.toLowerCase() === part.line.manufacturer.toLowerCase() &&
+        p.line.partNumber !== part.line.partNumber,
+    )
     .slice(0, 3);
 
   if (/why|rationale|reason/.test(q)) {
@@ -534,7 +575,7 @@ export function localAnswer(question: string, part: ScrubResult, summary: ScrubS
   if (/oem|vendor|manufacturer pack/.test(q)) {
     return `The OEM asked for ${part.line.oemSuggested}. That is typical spare-list padding — one (or more) of everything, ignoring that ${part.match.plantPart ? `${part.match.plantPart.sisterAssets} sister machines already share stores` : "we can buy many of these on a short lead"}. Agreed qty is ${part.decidedQty}.`;
   }
-  if (/lead|lt\b|wait/.test(q)) {
+  if (/\blead\b|\blt\b|wait/.test(q)) {
     return `Lead time is ${part.line.leadTimeDays} days. Safety stock is ${part.safetyStock} and reorder point is ${part.reorderPoint}. ${part.line.leadTimeDays >= 45 ? "Long lead is why this is not a zero-stock item unless you accept a multi-week outage." : "Short enough that we can lean the shelf."}`;
   }
   if (/history|usage|fail|issue/.test(q)) {

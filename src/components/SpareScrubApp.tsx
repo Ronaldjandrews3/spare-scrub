@@ -24,10 +24,10 @@ import {
   buildBriefing,
   exportDecisionCsv,
   localAnswer,
+  MAX_DECIDED_QTY,
   scrubBom,
 } from "@/lib/engine";
 import { decisionLabel, money, partsPhrase } from "@/lib/format";
-import { bomToCsv, parseBomFile } from "@/lib/parse";
 import { PLANT_NAME } from "@/lib/plant";
 import type { Briefing, ScrubResult, ScrubSummary } from "@/lib/types";
 
@@ -42,14 +42,28 @@ const ANALYZE_STEPS = [
   "Drafting the meeting list",
 ];
 
-function downloadText(filename: string, text: string, type = "text/csv") {
-  const blob = new Blob([text], { type });
+function downloadText(filename: string, text: string, mime = "text/csv;charset=utf-8") {
+  // A UTF-8 BOM keeps Excel reading accents correctly; without it they get mangled.
+  const payload = mime.startsWith("text/csv") ? "\\ufeff" + text : text;
+  const blob = new Blob([payload], { type: mime });
   const url = URL.createObjectURL(blob);
   const a = document.createElement("a");
   a.href = url;
   a.download = filename;
+  a.rel = "noopener";
+  document.body.appendChild(a);
   a.click();
-  URL.revokeObjectURL(url);
+  a.remove();
+  // Safari can cancel the download if the object URL is revoked synchronously.
+  window.setTimeout(() => URL.revokeObjectURL(url), 5000);
+}
+
+function exportName(summary: ScrubSummary): string {
+  const slug = summary.equipmentName
+    .toLowerCase()
+    .replace(/[^a-z0-9]+/g, "-")
+    .replace(/^-+|-+$/g, "");
+  return slug ? `spare-scrub-${slug}.csv` : "spare-scrub-decision.csv";
 }
 
 function Spark({ values, className = "" }: { values: number[]; className?: string }) {
@@ -96,11 +110,10 @@ function Pill({
 export default function SpareScrubApp() {
   const [stage, setStage] = useState<Stage>("welcome");
   const [summary, setSummary] = useState<ScrubSummary | null>(null);
-  const [briefing, setBriefing] = useState<Briefing | null>(null);
   const [reviewIndex, setReviewIndex] = useState(0);
   const [askOpen, setAskOpen] = useState(false);
   const [askInput, setAskInput] = useState("");
-  const [askThread, setAskThread] = useState<{ q: string; a: string }[]>([]);
+  const [askThread, setAskThread] = useState<{ pn: string; q: string; a: string }[]>([]);
   const [askBusy, setAskBusy] = useState(false);
   const [dragOver, setDragOver] = useState(false);
   const [error, setError] = useState("");
@@ -109,9 +122,12 @@ export default function SpareScrubApp() {
   const [query, setQuery] = useState("");
   const [fleet, setFleet] = useState(4);
   const [equipName, setEquipName] = useState("");
-  const [expandedPn, setExpandedPn] = useState<string | null>(null);
+  const [expanded, setExpanded] = useState<ScrubResult | null>(null);
   const fileRef = useRef<HTMLInputElement>(null);
   const analyzeTimer = useRef<number | null>(null);
+  const stageTimer = useRef<number | null>(null);
+  const runIdRef = useRef(0);
+  const askAbort = useRef<AbortController | null>(null);
 
   const reviewQueue = useMemo(
     () => summary?.parts.filter((p) => p.decision === "needs_review") ?? [],
@@ -119,49 +135,113 @@ export default function SpareScrubApp() {
   );
   const current = reviewQueue[reviewIndex] ?? null;
   const pendingCount = reviewQueue.filter((p) => p.action === "pending").length;
+  const briefing = useMemo(() => (summary ? buildBriefing(summary) : null), [summary]);
+  // Tagged by part number so a late "Ask why" answer for a previous card can
+  // never bleed into the card on screen.
+  const currentAskThread = useMemo(
+    () => (current ? askThread.filter((t) => t.pn === current.line.partNumber) : []),
+    [askThread, current],
+  );
 
-  const runScrub = useCallback((lines: typeof demoBom, equipment: string, source: string) => {
-    setError("");
-    setStage("analyzing");
-    setAnalyzeStep(0);
+  const clearTimers = useCallback(() => {
     if (analyzeTimer.current) window.clearInterval(analyzeTimer.current);
-    const result = scrubBom(lines, equipment, source);
-    let i = 0;
-    analyzeTimer.current = window.setInterval(() => {
-      i += 1;
-      setAnalyzeStep(i);
-      if (i >= ANALYZE_STEPS.length) {
-        if (analyzeTimer.current) window.clearInterval(analyzeTimer.current);
-        analyzeTimer.current = null;
-        setSummary(result);
-        setBriefing(buildBriefing(result));
-        setReviewIndex(0);
-        setAskThread([]);
-        window.setTimeout(() => setStage("briefing"), 380);
-      }
-    }, 380);
+    if (stageTimer.current) window.clearTimeout(stageTimer.current);
+    analyzeTimer.current = null;
+    stageTimer.current = null;
   }, []);
+
+  const reset = useCallback(() => {
+    clearTimers();
+    runIdRef.current += 1;
+    askAbort.current?.abort();
+    askAbort.current = null;
+    setStage("welcome");
+    setSummary(null);
+    setReviewIndex(0);
+    setAnalyzeStep(0);
+    setFilter("all");
+    setQuery("");
+    setExpanded(null);
+    setAskOpen(false);
+    setAskThread([]);
+    setError("");
+    setEquipName("");
+  }, [clearTimers]);
+
+  const runScrub = useCallback(
+    (lines: typeof demoBom, equipment: string, source: string) => {
+      clearTimers();
+      const runId = ++runIdRef.current;
+      // Scrub synchronously BEFORE leaving the welcome screen: if the engine
+      // throws on bad data, the error stays visible instead of stranding the
+      // user on an "Analyzing…" screen that can never finish.
+      let result: ScrubSummary;
+      try {
+        result = scrubBom(lines, equipment, source);
+      } catch (err) {
+        setError(err instanceof Error && err.message ? err.message : "Could not process that BOM.");
+        return;
+      }
+      setError("");
+      setStage("analyzing");
+      setAnalyzeStep(0);
+      let i = 0;
+      analyzeTimer.current = window.setInterval(() => {
+        if (runIdRef.current !== runId) {
+          if (analyzeTimer.current) window.clearInterval(analyzeTimer.current);
+          analyzeTimer.current = null;
+          return;
+        }
+        i += 1;
+        setAnalyzeStep(i);
+        if (i >= ANALYZE_STEPS.length) {
+          if (analyzeTimer.current) window.clearInterval(analyzeTimer.current);
+          analyzeTimer.current = null;
+          setSummary(result);
+          setReviewIndex(0);
+          setAskThread([]);
+          stageTimer.current = window.setTimeout(() => {
+            if (runIdRef.current === runId) setStage("briefing");
+          }, 380);
+        }
+      }, 380);
+    },
+    [clearTimers],
+  );
 
   useEffect(() => {
     return () => {
       if (analyzeTimer.current) window.clearInterval(analyzeTimer.current);
+      if (stageTimer.current) window.clearTimeout(stageTimer.current);
     };
   }, []);
 
-  function updatePart(partNumber: string, next: ScrubResult) {
+  useEffect(() => {
+    if (!pendingCount) return;
+    // Losing a mid-meeting scrub to a stray refresh is expensive enough to warn.
+    const warn = (e: BeforeUnloadEvent) => {
+      e.preventDefault();
+      e.returnValue = "";
+    };
+    window.addEventListener("beforeunload", warn);
+    return () => window.removeEventListener("beforeunload", warn);
+  }, [pendingCount]);
+
+  // Parts are matched by identity, not part number: a BOM can legitimately list
+  // the same part on two lines, and deciding one must not move the other.
+  const updatePart = useCallback((target: ScrubResult, next: ScrubResult) => {
     setSummary((prev) => {
       if (!prev) return prev;
-      const parts = prev.parts.map((p) => (p.line.partNumber === partNumber ? next : p));
-      const updated = { ...prev, parts };
-      setBriefing(buildBriefing(updated));
-      return updated;
+      return { ...prev, parts: prev.parts.map((p) => (p === target ? next : p)) };
     });
-  }
+  }, []);
 
   async function onFiles(files: FileList | null) {
     const file = files?.[0];
     if (!file) return;
     try {
+      // Parse xlsx lazily: keep the ~800 kB parser out of the initial bundle.
+      const { parseBomFile } = await import("@/lib/parse");
       const lines = await parseBomFile(file, fleet);
       if (!lines.length) {
         setError("No part numbers found. Use a header row with Part Number.");
@@ -169,63 +249,77 @@ export default function SpareScrubApp() {
       }
       const name = equipName.trim() || file.name.replace(/\.[^.]+$/, "");
       runScrub(lines, name, file.name);
-    } catch {
-      setError("Could not read that file. Try CSV or Excel.");
+    } catch (err) {
+      setError(err instanceof Error && err.message ? err.message : "Could not read that file. Try CSV or Excel.");
     }
   }
 
-  function jumpAfter(partNumber: string) {
-    setAskOpen(false);
-    setAskThread([]);
-    setReviewIndex((i) => {
-      const remaining = reviewQueue.filter((p) => p.line.partNumber !== partNumber && p.action === "pending");
+  const jumpAfter = useCallback(
+    (target: ScrubResult) => {
+      setAskOpen(false);
+      const remaining = reviewQueue.filter((p) => p !== target && p.action === "pending");
       if (!remaining.length) {
+        setReviewIndex(0);
         setStage("done");
-        return i;
+        return;
       }
-      const nextIdx = reviewQueue.findIndex((p) => p.line.partNumber === remaining[0].line.partNumber);
-      return nextIdx >= 0 ? nextIdx : i;
-    });
-  }
+      const nextIdx = reviewQueue.findIndex((p) => p === remaining[0]);
+      setReviewIndex(nextIdx >= 0 ? nextIdx : 0);
+    },
+    [reviewQueue],
+  );
 
-  function acceptCurrent(qty?: number) {
-    if (!current) return;
-    const next = applyDecision(current, qty ?? current.decidedQty, current.note);
-    updatePart(current.line.partNumber, next);
-    jumpAfter(current.line.partNumber);
-  }
+  const acceptCurrent = useCallback(
+    (qty?: number) => {
+      if (!current) return;
+      const next = applyDecision(current, qty ?? current.decidedQty, current.note);
+      updatePart(current, next);
+      jumpAfter(current);
+    },
+    [current, jumpAfter, updatePart],
+  );
 
-  function skipCurrent() {
+  const skipCurrent = useCallback(() => {
     if (!current) return;
-    updatePart(current.line.partNumber, applyDecision(current, 0, current.note));
-    jumpAfter(current.line.partNumber);
-  }
+    updatePart(current, applyDecision(current, 0, current.note));
+    jumpAfter(current);
+  }, [current, jumpAfter, updatePart]);
 
   function acceptAllPending() {
-    setSummary((prev) => {
-      if (!prev) return prev;
-      const updated = applyAllPending(prev);
-      setBriefing(buildBriefing(updated));
-      return updated;
-    });
+    if (!summary) return;
+    setSummary(applyAllPending(summary));
     setStage("done");
   }
 
   useEffect(() => {
     if (stage !== "review") return;
     function onKey(e: KeyboardEvent) {
-      const tag = (e.target as HTMLElement)?.tagName;
-      if (tag === "INPUT" || tag === "TEXTAREA") return;
-      if (e.key === "y" || e.key === "Enter") {
+      // Don't swallow modifier combos (browser shortcuts) or key presses that
+      // belong to a focused control — Enter on a focused button must still
+      // activate the button, not accept the card.
+      if (e.metaKey || e.ctrlKey || e.altKey) return;
+      const target = e.target as HTMLElement | null;
+      const tag = target?.tagName;
+      if (
+        tag === "INPUT" ||
+        tag === "TEXTAREA" ||
+        tag === "SELECT" ||
+        tag === "BUTTON" ||
+        target?.closest?.("button, a, select, textarea, input, [role='button']")
+      ) {
+        return;
+      }
+      const key = e.key.toLowerCase();
+      if (key === "y" || e.key === "Enter") {
         e.preventDefault();
         acceptCurrent();
-      } else if (e.key === "n") {
+      } else if (key === "n") {
         e.preventDefault();
         skipCurrent();
-      } else if (e.key === "ArrowRight" || e.key === "j") {
+      } else if (e.key === "ArrowRight" || key === "j") {
         e.preventDefault();
-        setReviewIndex((i) => Math.min(reviewQueue.length - 1, i + 1));
-      } else if (e.key === "ArrowLeft" || e.key === "k") {
+        setReviewIndex((i) => Math.max(0, Math.min(reviewQueue.length - 1, i + 1)));
+      } else if (e.key === "ArrowLeft" || key === "k") {
         e.preventDefault();
         setReviewIndex((i) => Math.max(0, i - 1));
       } else if (e.key === "?") {
@@ -234,24 +328,30 @@ export default function SpareScrubApp() {
     }
     window.addEventListener("keydown", onKey);
     return () => window.removeEventListener("keydown", onKey);
-  }, [stage, current, reviewQueue.length]);
+  }, [stage, acceptCurrent, skipCurrent, reviewQueue.length]);
 
   async function ask(part: ScrubResult, question: string) {
     const q = question.trim();
-    if (!q || !summary) return;
+    if (!q || !summary || askBusy) return;
     setAskBusy(true);
     setAskInput("");
+    const controller = new AbortController();
+    askAbort.current = controller;
     try {
       const res = await fetch("/api/ask", {
         method: "POST",
         headers: { "Content-Type": "application/json" },
         body: JSON.stringify({ question: q, part, summary }),
+        signal: controller.signal,
       });
       const data = (await res.json()) as { answer?: string };
-      setAskThread((t) => [...t, { q, a: data.answer || localAnswer(q, part, summary) }]);
-    } catch {
-      setAskThread((t) => [...t, { q, a: localAnswer(q, part, summary) }]);
+      setAskThread((t) => [...t, { pn: part.line.partNumber, q, a: data.answer || localAnswer(q, part, summary) }]);
+    } catch (err) {
+      if ((err as Error)?.name !== "AbortError") {
+        setAskThread((t) => [...t, { pn: part.line.partNumber, q, a: localAnswer(q, part, summary) }]);
+      }
     } finally {
+      if (askAbort.current === controller) askAbort.current = null;
       setAskBusy(false);
     }
   }
@@ -277,8 +377,10 @@ export default function SpareScrubApp() {
           type="button"
           className="flex items-center gap-3 text-left"
           onClick={() => {
-            setStage("welcome");
-            setSummary(null);
+            if (summary && pendingCount > 0 && !window.confirm("Discard this scrub? Any open decisions will be lost.")) {
+              return;
+            }
+            reset();
           }}
         >
           <span className="grid h-8 w-8 place-items-center rounded-md bg-navy text-[11px] font-semibold tracking-wider text-paper">
@@ -334,7 +436,12 @@ export default function SpareScrubApp() {
           setEquipName={setEquipName}
           onFiles={onFiles}
           onDemo={() => runScrub(demoBom, DEMO_EQUIPMENT.name, DEMO_EQUIPMENT.fileName)}
-          onTemplate={() => downloadText("spare-scrub-template.csv", bomToCsv(demoBom))}
+          onTemplate={() => {
+            void (async () => {
+              const { bomToCsv } = await import("@/lib/parse");
+              downloadText("spare-scrub-template.csv", bomToCsv(demoBom));
+            })();
+          }}
         />
       )}
 
@@ -351,7 +458,7 @@ export default function SpareScrubApp() {
           }}
           onTable={() => setStage("table")}
           onJump={(pn) => {
-            const idx = reviewQueue.findIndex((p) => p.line.partNumber === pn);
+            const idx = reviewQueue.findIndex((p) => p.line.partNumber === pn && p.action === "pending");
             if (idx >= 0) {
               setReviewIndex(idx);
               setStage("review");
@@ -370,13 +477,13 @@ export default function SpareScrubApp() {
           pendingCount={pendingCount}
           askOpen={askOpen}
           askInput={askInput}
-          askThread={askThread}
+          askThread={currentAskThread}
           askBusy={askBusy}
           setAskOpen={setAskOpen}
           setAskInput={setAskInput}
           onAsk={(q) => ask(current, q || askInput)}
-          onQty={(qty) => updatePart(current.line.partNumber, applyDecision(current, qty, current.note))}
-          onNote={(note) => updatePart(current.line.partNumber, { ...current, note })}
+          onQty={(qty) => updatePart(current, applyDecision(current, qty, current.note))}
+          onNote={(note) => updatePart(current, { ...current, note })}
           onAccept={() => acceptCurrent()}
           onSkip={skipCurrent}
           onPrev={() => setReviewIndex((i) => Math.max(0, i - 1))}
@@ -407,19 +514,16 @@ export default function SpareScrubApp() {
           query={query}
           setQuery={setQuery}
           filtered={filtered}
-          expandedPn={expandedPn}
-          setExpandedPn={setExpandedPn}
-          onQty={(pn, qty) => {
-            const part = summary.parts.find((p) => p.line.partNumber === pn);
-            if (part) updatePart(pn, applyDecision(part, qty, part.note));
-          }}
-          onReviewPart={(pn) => {
-            const idx = reviewQueue.findIndex((p) => p.line.partNumber === pn);
+          expanded={expanded}
+          setExpanded={setExpanded}
+          onQty={(part, qty) => updatePart(part, applyDecision(part, qty, part.note))}
+          onReviewPart={(part) => {
+            const idx = reviewQueue.findIndex((p) => p === part);
             if (idx >= 0) {
               setReviewIndex(idx);
               setStage("review");
             } else {
-              setExpandedPn(pn);
+              setExpanded(part);
             }
           }}
         />
@@ -429,11 +533,8 @@ export default function SpareScrubApp() {
         <DoneView
           summary={summary}
           briefing={briefing}
-          onExport={() => downloadText("spare-scrub-decision.csv", exportDecisionCsv(summary))}
-          onReset={() => {
-            setStage("welcome");
-            setSummary(null);
-          }}
+          onExport={() => downloadText(exportName(summary), exportDecisionCsv(summary))}
+          onReset={reset}
           onReview={() => setStage("review")}
           pendingCount={pendingCount}
         />
@@ -527,6 +628,16 @@ function Welcome({
               onFiles(e.dataTransfer.files);
             }}
             onClick={() => fileRef.current?.click()}
+            onKeyDown={(e) => {
+              if (e.key === "Enter" || e.key === " ") {
+                e.preventDefault();
+                fileRef.current?.click();
+              }
+            }}
+            role="button"
+            tabIndex={0}
+            aria-label="Upload a spare-parts BOM"
+            title="Drop the OEM BOM here"
             className={`group relative cursor-pointer overflow-hidden rounded-3xl border border-dashed px-8 py-12 transition ${
               dragOver ? "border-copper bg-copper/8" : "border-line bg-white/50 hover:border-copper/50 hover:bg-white/80"
             }`}
@@ -536,8 +647,13 @@ function Welcome({
               ref={fileRef}
               type="file"
               accept=".csv,.xlsx,.xls"
+              aria-label="Spare-parts BOM file"
               className="hidden"
-              onChange={(e) => onFiles(e.target.files)}
+              onChange={(e) => {
+                onFiles(e.target.files);
+                // Allow re-selecting the same file after a parse error.
+                e.target.value = "";
+              }}
             />
             <div className="flex flex-col items-start gap-4">
               <span className="grid h-12 w-12 place-items-center rounded-2xl bg-navy text-paper">
@@ -675,8 +791,8 @@ function BriefingView({
         <div className="mt-8">
           <p className="text-[12px] tracking-wide text-muted uppercase">Meeting agenda</p>
           <ul className="mt-3 divide-y divide-line/70 overflow-hidden rounded-3xl border border-line bg-white/70">
-            {briefing.agenda.map((item) => (
-              <li key={item.partNumber}>
+            {briefing.agenda.map((item, i) => (
+              <li key={`${item.partNumber}-${i}`}>
                 <button
                   type="button"
                   onClick={() => onJump(item.partNumber)}
@@ -846,6 +962,7 @@ function ReviewView({
           <div className="mt-6 flex items-center justify-between rounded-2xl bg-white/8 px-3 py-3">
             <button
               type="button"
+              aria-label="Decrease agreed quantity"
               className="grid h-10 w-10 place-items-center rounded-full bg-white/10"
               onClick={() => onQty(Math.max(0, current.decidedQty - 1))}
             >
@@ -857,6 +974,7 @@ function ReviewView({
             </div>
             <button
               type="button"
+              aria-label="Increase agreed quantity"
               className="grid h-10 w-10 place-items-center rounded-full bg-white/10"
               onClick={() => onQty(current.decidedQty + 1)}
             >
@@ -870,7 +988,7 @@ function ReviewView({
             value={current.note}
             onChange={(e) => onNote(e.target.value)}
             placeholder="Note for stores / trades / purchasing…"
-            className="mt-5 w-full resize-none rounded-2xl bg-white/8 px-3 py-2 text-sm text-paper placeholder:text-paper/35 outline-none"
+            className="mt-5 w-full resize-none rounded-2xl bg-white/8 px-3 py-2 text-sm text-paper placeholder:text-paper/35 outline-none focus-visible:ring-2 focus-visible:ring-paper/40"
             rows={2}
           />
           <div className="mt-5 flex gap-2">
@@ -894,6 +1012,7 @@ function ReviewView({
           <button
             type="button"
             className="flex w-full items-center justify-between text-sm font-medium"
+            aria-expanded={askOpen}
             onClick={() => setAskOpen(!askOpen)}
           >
             <span className="inline-flex items-center gap-2">
@@ -918,10 +1037,10 @@ function ReviewView({
           </div>
           {askOpen && (
             <div className="mt-4">
-              <div className="max-h-48 space-y-3 overflow-auto text-sm">
+              <div className="max-h-48 space-y-3 overflow-auto text-sm" aria-live="polite">
                 {askThread.length === 0 && <p className="text-muted">Ask anything about this part.</p>}
-                {askThread.map((t) => (
-                  <div key={t.q + t.a.slice(0, 12)}>
+                {askThread.map((t, i) => (
+                  <div key={`${t.q}-${i}`}>
                     <p className="font-medium">{t.q}</p>
                     <p className="mt-1 whitespace-pre-wrap text-muted">{t.a}</p>
                   </div>
@@ -938,10 +1057,10 @@ function ReviewView({
                 <input
                   value={askInput}
                   onChange={(e) => setAskInput(e.target.value)}
-                  className="flex-1 rounded-full border border-line bg-paper px-3 py-2 text-sm outline-none"
+                  className="flex-1 rounded-full border border-line bg-paper px-3 py-2 text-sm outline-none focus-visible:ring-2 focus-visible:ring-copper/50"
                   placeholder="Ask about this part"
                 />
-                <button type="submit" className="rounded-full bg-navy px-3 py-2 text-paper">
+                <button type="submit" aria-label="Send question" className="rounded-full bg-navy px-3 py-2 text-paper">
                   <ArrowRight size={16} />
                 </button>
               </form>
@@ -960,8 +1079,8 @@ function TableView({
   query,
   setQuery,
   filtered,
-  expandedPn,
-  setExpandedPn,
+  expanded,
+  setExpanded,
   onQty,
   onReviewPart,
 }: {
@@ -972,10 +1091,10 @@ function TableView({
   query: string;
   setQuery: (q: string) => void;
   filtered: ScrubResult[];
-  expandedPn: string | null;
-  setExpandedPn: (pn: string | null) => void;
-  onQty: (pn: string, qty: number) => void;
-  onReviewPart: (pn: string) => void;
+  expanded: ScrubResult | null;
+  setExpanded: (part: ScrubResult | null) => void;
+  onQty: (part: ScrubResult, qty: number) => void;
+  onReviewPart: (part: ScrubResult) => void;
 }) {
   return (
     <main className="mx-auto w-full max-w-6xl px-6 py-8">
@@ -990,7 +1109,8 @@ function TableView({
           value={query}
           onChange={(e) => setQuery(e.target.value)}
           placeholder="Search part, description…"
-          className="w-full max-w-xs rounded-full border border-line bg-white/70 px-4 py-2 text-sm outline-none"
+          aria-label="Search parts"
+          className="w-full max-w-xs rounded-full border border-line bg-white/70 px-4 py-2 text-sm outline-none focus-visible:ring-2 focus-visible:ring-copper/50"
         />
       </div>
       <div className="mt-5 flex flex-wrap gap-2">
@@ -1026,11 +1146,11 @@ function TableView({
             </tr>
           </thead>
           <tbody>
-            {filtered.map((p) => (
-              <Fragment key={p.line.partNumber}>
+            {filtered.map((p, i) => (
+              <Fragment key={`${p.line.partNumber}-${i}`}>
                 <tr
                   className="cursor-pointer border-t border-line/70 hover:bg-paper/50"
-                  onClick={() => setExpandedPn(expandedPn === p.line.partNumber ? null : p.line.partNumber)}
+                  onClick={() => setExpanded(expanded === p ? null : p)}
                 >
                   <td className="px-4 py-3">
                     <p className="font-mono text-[13px]">{p.line.partNumber}</p>
@@ -1042,7 +1162,9 @@ function TableView({
                       type="number"
                       min={0}
                       value={p.decidedQty}
-                      onChange={(e) => onQty(p.line.partNumber, Number(e.target.value))}
+                      onChange={(e) =>
+                        onQty(p, Math.max(0, Math.min(MAX_DECIDED_QTY, Number(e.target.value) || 0)))
+                      }
                       className="w-16 rounded-md border border-line bg-paper px-2 py-1"
                     />
                   </td>
@@ -1057,11 +1179,11 @@ function TableView({
                     </Pill>
                   </td>
                   <td className="px-4 py-3">{money(p.decidedQty * p.line.unitCost)}</td>
-                  <td className={`px-4 py-3 ${p.savingsVsOem > 0 ? "text-sage" : "text-muted"}`}>
-                    {p.savingsVsOem > 0 ? money(p.savingsVsOem) : "—"}
+                  <td className={`px-4 py-3 ${p.savingsVsOem > 0 ? "text-sage" : p.savingsVsOem < 0 ? "text-rose" : "text-muted"}`}>
+                    {money(p.savingsVsOem)}
                   </td>
                 </tr>
-                {expandedPn === p.line.partNumber && (
+                {expanded === p && (
                   <tr className="border-t border-line/40 bg-paper/40">
                     <td colSpan={7} className="px-4 py-3 text-sm text-muted">
                       <p className="text-ink">{p.rationale}</p>
@@ -1069,7 +1191,7 @@ function TableView({
                         <button
                           type="button"
                           className="mt-2 text-copper-2 hover:underline"
-                          onClick={() => onReviewPart(p.line.partNumber)}
+                          onClick={() => onReviewPart(p)}
                         >
                           Open in review
                         </button>
@@ -1118,8 +1240,8 @@ function DoneView({
       )}
       {buys.length > 0 && (
         <ul className="mt-8 divide-y divide-line/70 overflow-hidden rounded-3xl border border-line bg-white/70">
-          {buys.map((p) => (
-            <li key={p.line.partNumber} className="flex items-center justify-between gap-3 px-4 py-2.5 text-sm">
+          {buys.map((p, i) => (
+            <li key={`${p.line.partNumber}-${i}`} className="flex items-center justify-between gap-3 px-4 py-2.5 text-sm">
               <span>
                 <span className="font-mono text-[13px]">{p.line.partNumber}</span>
                 <span className="ml-2 text-muted">{p.line.description}</span>
