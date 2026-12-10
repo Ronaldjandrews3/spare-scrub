@@ -35,7 +35,7 @@ export function partsPhrase(n: number, word = "part"): string {
 export function csvSafe(value: string): string {
   const escaped = `"${value.replace(/"/g, '""')}"`;
   if (/^\s*(?:[=+@]|[-](?![\d.\s])|\t|\r)/.test(value)) {
-    return `"'"${escaped.slice(1)}`;
+    return `"'${escaped.slice(1)}`;
   }
   return escaped;
 }

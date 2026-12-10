@@ -32,7 +32,7 @@ const HEADER_MAP: Record<string, HeaderField> = {
   "part no.": "partNumber",
   "part #": "partNumber",
   "p n": "partNumber", // P/N — normHeader turns "/" into a space
-  "p/no": "partNumber",
+  "p no": "partNumber",
   pn: "partNumber",
   material: "partNumber",
   "material number": "partNumber",
@@ -47,7 +47,7 @@ const HEADER_MAP: Record<string, HeaderField> = {
   supplier: "manufacturer",
   oem: "manufacturer",
   brand: "manufacturer",
-  "make/model": "manufacturer",
+  "make model": "manufacturer",
   "machine system": "machineSystem",
   machine: "machineSystem",
   system: "machineSystem",
@@ -258,7 +258,7 @@ function sniffDelimiter(text: string): string {
 }
 
 function csvToRecords(text: string): Record<string, unknown>[] {
-  let body = text.replace(/^﻿/, "");
+  let body = text.replace(/^\ufeff/, "");
   const sepDirective = /^sep=(.);?/i.exec(body);
   let delimiter = sniffDelimiter(body);
   if (sepDirective) {

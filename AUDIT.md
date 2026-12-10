@@ -138,6 +138,12 @@ follow-up work.
   (counts "already on shelf" not the computed min/max).
 
 ## Test tooling note
-The repo has no test framework; the smoke checks live with the review (they
-run against `src/lib` via `node --experimental-strip-types`). Committing them
-into `npm test` with a runner is the next natural step.
+Vitest (`npm test`) and `tsc --noEmit` (`npm run typecheck`) are now configured in `package.json` and enforced by `.github/workflows/ci.yml`, running 22 unit and `/api/ask` API route tests covering parser edge cases, CSV formula neutralization, engine invariants, and offline deterministic Q&A fallback.
+
+## Post-audit polish resolved
+- Fixed `csvSafe` extra-quote bug when neutralizing formula-prefixed cells (`"'=..."`), fixed UTF-8 BOM literal escaping in `downloadText`, and aligned header export filenames via `exportName(summary)`.
+- Fixed `HEADER_MAP` slash-normalized keys (`"p no"`, `"make model"`).
+- Fixed `localAnswer` branch ordering so `"Why not the OEM qty?"` routes to the OEM-specific answer instead of being shadowed by `/why/`.
+- Replaced legacy placeholder part numbers (`3HAC047202-001` → `A97L-0218-0418` FANUC J1 gearbox; `Q10.0-2.0` → `LP-CC-10` Bussmann Class CC 10A fuse).
+- Removed Google Fonts network dependency so `npm run build` succeeds 100% offline.
+

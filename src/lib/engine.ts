@@ -313,7 +313,7 @@ function rationaleFor(line: BomLine, match: UsageHit, incremental: number, criti
   }
   if (p && incremental === 0) {
     if (p.onHand > 0) {
-      return `Stores already holds ${p.onHand} for a ${p.sisterAssets}-machine sister fleet that used ${used} in two years. Adding ${line.machinesInService} machines does not justify another buy.`;
+      return `Stores already holds ${p.onHand} for the ${p.sisterAssets}-machine sister fleet that used ${used} in two years. Adding ${line.machinesInService} machines does not justify another buy.`;
     }
     return `Stores shows 0 on hand, but ${p.sisterAssets} sister machines drew only ${used} in two years. Stock nothing and buy on demand.`;
   }
@@ -569,11 +569,11 @@ export function localAnswer(question: string, part: ScrubResult, summary: ScrubS
     )
     .slice(0, 3);
 
-  if (/why|rationale|reason/.test(q)) {
-    return `${part.rationale}\n\n${part.bullets.join("\n")}`;
-  }
   if (/oem|vendor|manufacturer pack/.test(q)) {
     return `The OEM asked for ${part.line.oemSuggested}. That is typical spare-list padding — one (or more) of everything, ignoring that ${part.match.plantPart ? `${part.match.plantPart.sisterAssets} sister machines already share stores` : "we can buy many of these on a short lead"}. Agreed qty is ${part.decidedQty}.`;
+  }
+  if (/why|rationale|reason/.test(q)) {
+    return `${part.rationale}\n\n${part.bullets.join("\n")}`;
   }
   if (/\blead\b|\blt\b|wait/.test(q)) {
     return `Lead time is ${part.line.leadTimeDays} days. Safety stock is ${part.safetyStock} and reorder point is ${part.reorderPoint}. ${part.line.leadTimeDays >= 45 ? "Long lead is why this is not a zero-stock item unless you accept a multi-week outage." : "Short enough that we can lean the shelf."}`;

@@ -44,7 +44,7 @@ const ANALYZE_STEPS = [
 
 function downloadText(filename: string, text: string, mime = "text/csv;charset=utf-8") {
   // A UTF-8 BOM keeps Excel reading accents correctly; without it they get mangled.
-  const payload = mime.startsWith("text/csv") ? "\\ufeff" + text : text;
+  const payload = mime.startsWith("text/csv") ? "\ufeff" + text : text;
   const blob = new Blob([payload], { type: mime });
   const url = URL.createObjectURL(blob);
   const a = document.createElement("a");
@@ -113,7 +113,7 @@ export default function SpareScrubApp() {
   const [reviewIndex, setReviewIndex] = useState(0);
   const [askOpen, setAskOpen] = useState(false);
   const [askInput, setAskInput] = useState("");
-  const [askThread, setAskThread] = useState<{ pn: string; q: string; a: string }[]>([]);
+  const [askThread, setAskThread] = useState<{ pn: string; q: string; a: string; source: "local" | "openai" }[]>([]);
   const [askBusy, setAskBusy] = useState(false);
   const [dragOver, setDragOver] = useState(false);
   const [error, setError] = useState("");
@@ -344,11 +344,15 @@ export default function SpareScrubApp() {
         body: JSON.stringify({ question: q, part, summary }),
         signal: controller.signal,
       });
-      const data = (await res.json()) as { answer?: string };
-      setAskThread((t) => [...t, { pn: part.line.partNumber, q, a: data.answer || localAnswer(q, part, summary) }]);
+      const data = (await res.json()) as { answer?: string; source?: "local" | "openai" };
+      const source: "local" | "openai" = res.ok && data.source === "openai" ? "openai" : "local";
+      setAskThread((t) => [
+        ...t,
+        { pn: part.line.partNumber, q, a: data.answer || localAnswer(q, part, summary), source },
+      ]);
     } catch (err) {
       if ((err as Error)?.name !== "AbortError") {
-        setAskThread((t) => [...t, { pn: part.line.partNumber, q, a: localAnswer(q, part, summary) }]);
+        setAskThread((t) => [...t, { pn: part.line.partNumber, q, a: localAnswer(q, part, summary), source: "local" }]);
       }
     } finally {
       if (askAbort.current === controller) askAbort.current = null;
@@ -415,7 +419,7 @@ export default function SpareScrubApp() {
               <button
                 type="button"
                 className="inline-flex items-center gap-1.5 rounded-full bg-navy px-3 py-1.5 text-paper"
-                onClick={() => downloadText("spare-scrub-decision.csv", exportDecisionCsv(summary))}
+                onClick={() => downloadText(exportName(summary), exportDecisionCsv(summary))}
               >
                 <Download size={13} /> Export
               </button>
@@ -867,7 +871,7 @@ function ReviewView({
   pendingCount: number;
   askOpen: boolean;
   askInput: string;
-  askThread: { q: string; a: string }[];
+  askThread: { q: string; a: string; source: "local" | "openai" }[];
   askBusy: boolean;
   setAskOpen: (v: boolean) => void;
   setAskInput: (v: string) => void;
@@ -1038,10 +1042,17 @@ function ReviewView({
           {askOpen && (
             <div className="mt-4">
               <div className="max-h-48 space-y-3 overflow-auto text-sm" aria-live="polite">
-                {askThread.length === 0 && <p className="text-muted">Ask anything about this part.</p>}
+                {askThread.length === 0 && (
+                  <p className="text-muted">Ask anything about this part. Answers locally without an API key, or via OpenAI when configured.</p>
+                )}
                 {askThread.map((t, i) => (
                   <div key={`${t.q}-${i}`}>
-                    <p className="font-medium">{t.q}</p>
+                    <div className="flex items-center justify-between gap-2">
+                      <p className="font-medium">{t.q}</p>
+                      <span className="shrink-0 text-[10px] tracking-wide text-muted uppercase">
+                        {t.source === "openai" ? "OpenAI" : "Local planner"}
+                      </span>
+                    </div>
                     <p className="mt-1 whitespace-pre-wrap text-muted">{t.a}</p>
                   </div>
                 ))}

@@ -201,8 +201,8 @@ export const plantCatalog: PlantPart[] = [
     lastIssue: "2026-07-30",
   },
   {
-    partNumber: "3HAC047202-001",
-    aliases: [],
+    partNumber: "A97L-0218-0418",
+    aliases: ["RV-320C-J1"],
     description: "Axis 1 gearbox",
     manufacturer: "FANUC",
     family: "gearbox-a1",
@@ -491,7 +491,7 @@ export const plantCatalog: PlantPart[] = [
     lastIssue: "2025-07-18",
   },
   {
-    partNumber: "Q10.0-2.0",
+    partNumber: "LP-CC-10",
     aliases: ["FUSE-10A"],
     description: "Class CC fuse 10A",
     manufacturer: "Bussmann",

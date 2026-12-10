@@ -83,7 +83,7 @@ export const demoBom: BomLine[] = [
     category: "control",
   },
   {
-    partNumber: "3HAC047202-001",
+    partNumber: "A97L-0218-0418",
     description: "Axis 1 gearbox",
     manufacturer: "FANUC",
     machineSystem: "Robot axes",
@@ -371,7 +371,7 @@ export const demoBom: BomLine[] = [
     category: "consumable",
   },
   {
-    partNumber: "Q10.0-2.0",
+    partNumber: "LP-CC-10",
     description: "Class CC fuse 10A",
     manufacturer: "Bussmann",
     machineSystem: "Controls",
