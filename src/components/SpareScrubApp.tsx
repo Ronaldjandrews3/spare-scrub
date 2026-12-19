@@ -17,6 +17,8 @@ import {
   Upload,
   X,
 } from "lucide-react";
+import { RaMark } from "./RaMark";
+import { Bearing } from "./Bearing";
 import LeadTimeScenario from "./LeadTimeScenario";
 import { demoBom, DEMO_EQUIPMENT } from "@/lib/demo-bom";
 import {
@@ -80,8 +82,8 @@ function Spark({ values, className = "" }: { values: number[]; className?: strin
     })
     .join(" ");
   return (
-    <svg viewBox={`0 0 ${w} ${h}`} className={className} aria-hidden>
-      <path d={d} fill="none" stroke="currentColor" strokeWidth="1.75" strokeLinecap="round" />
+    <svg viewBox={`0 0 ${w} ${h}`} preserveAspectRatio="none" className={className} aria-hidden>
+      <path d={d} fill="none" stroke="currentColor" strokeWidth="2" vectorEffect="non-scaling-stroke" strokeLinecap="round" />
     </svg>
   );
 }
@@ -91,18 +93,17 @@ function Pill({
   tone = "default",
 }: {
   children: React.ReactNode;
-  tone?: "default" | "copper" | "sage" | "rose" | "gold" | "navy";
+  tone?: "default" | "sage" | "rose" | "gold" | "charcoal";
 }) {
   const tones = {
     default: "bg-paper-2 text-muted",
-    copper: "bg-copper/12 text-copper-2",
     sage: "bg-sage/12 text-sage",
     rose: "bg-rose/10 text-rose",
     gold: "bg-gold/12 text-gold",
-    navy: "bg-navy text-paper",
+    charcoal: "bg-charcoal text-paper",
   };
   return (
-    <span className={`inline-flex items-center rounded-full px-2.5 py-0.5 text-[11px] font-medium tracking-wide ${tones[tone]}`}>
+    <span className={`inline-flex items-center rounded-md px-2.5 py-0.5 text-[11px] font-semibold tracking-wide ${tones[tone]}`}>
       {children}
     </span>
   );
@@ -129,6 +130,12 @@ export default function SpareScrubApp() {
   const stageTimer = useRef<number | null>(null);
   const runIdRef = useRef(0);
   const askAbort = useRef<AbortController | null>(null);
+
+  // A new part should start at the evidence, even when the last decision
+  // was made near the bottom of a phone screen.
+  useEffect(() => {
+    window.scrollTo(0, 0);
+  }, [stage, reviewIndex]);
 
   const reviewQueue = useMemo(
     () => summary?.parts.filter((p) => p.decision === "needs_review") ?? [],
@@ -377,30 +384,28 @@ export default function SpareScrubApp() {
 
   return (
     <div className="flex min-h-full flex-1 flex-col">
-      <header className="sticky top-0 z-20 flex flex-wrap items-center justify-between gap-2 border-b border-line/70 bg-paper/80 px-3 py-3 backdrop-blur-md sm:px-5">
-        <button
-          type="button"
-          className="flex items-center gap-3 text-left"
-          onClick={() => {
-            if (summary && pendingCount > 0 && !window.confirm("Discard this scrub? Any open decisions will be lost.")) {
-              return;
-            }
-            reset();
-          }}
-        >
-          <span className="grid h-8 w-8 place-items-center rounded-md bg-navy text-[11px] font-semibold tracking-wider text-paper">
-            SS
-          </span>
-          <span>
-            <span className="serif block text-[17px] leading-none font-medium tracking-tight">SpareScrub</span>
-            <span className="text-[11px] tracking-wide text-muted">
-              {summary ? summary.equipmentName : PLANT_NAME}
-            </span>
-          </span>
-        </button>
-        <div className="flex flex-wrap items-center gap-1 text-[12px] text-muted sm:gap-2">
+      <header className="sticky top-0 z-20 border-b border-line bg-paper">
+        <div className="mx-auto flex max-w-6xl flex-wrap items-center justify-between gap-x-4 gap-y-1 px-4 py-2.5 sm:px-6 sm:py-3">
+          <div className="flex min-w-0 items-center gap-3 sm:gap-4">
+            <RaMark />
+            <button
+              type="button"
+              className="display shrink-0 text-xl hover:text-rust"
+              title="Start a new scrub"
+              onClick={() => {
+                if (summary && pendingCount > 0 && !window.confirm("Discard this scrub? Any open decisions will be lost.")) {
+                  return;
+                }
+                reset();
+              }}
+            >
+              SpareScrub
+            </button>
+            {summary && <span className="hidden max-w-[28ch] truncate text-sm text-muted lg:block">{summary.equipmentName}</span>}
+          </div>
+          {!summary && <span className="hidden font-mono text-xs text-muted uppercase sm:block">Demo catalog / {PLANT_NAME}</span>}
           {summary && stage !== "welcome" && stage !== "analyzing" && (
-            <>
+            <nav aria-label="Parts review" className="flex w-full items-center justify-between gap-1 text-xs sm:w-auto sm:gap-2 sm:text-sm">
               {(
                 [
                   ["briefing", "Briefing"],
@@ -411,7 +416,8 @@ export default function SpareScrubApp() {
                 <button
                   key={id}
                   type="button"
-                  className={`rounded-full px-3 py-1.5 ${stage === id ? "bg-navy text-paper" : "hover:bg-paper-2"}`}
+                  aria-current={stage === id ? "page" : undefined}
+                  className={`border-b-2 px-1.5 py-2 sm:px-3 ${stage === id ? "border-signal font-semibold" : "border-transparent hover:border-line"}`}
                   onClick={() => setStage(id)}
                 >
                   {label}
@@ -419,12 +425,12 @@ export default function SpareScrubApp() {
               ))}
               <button
                 type="button"
-                className="inline-flex items-center gap-1.5 rounded-full bg-navy px-3 py-1.5 text-paper"
+                className="inline-flex items-center gap-1.5 rounded-md bg-charcoal px-2 py-2 text-paper hover:bg-ink sm:px-4"
                 onClick={() => downloadText(exportName(summary), exportDecisionCsv(summary))}
               >
                 <Download size={13} /> Export
               </button>
-            </>
+            </nav>
           )}
         </div>
       </header>
@@ -498,11 +504,11 @@ export default function SpareScrubApp() {
 
       {stage === "review" && summary && !current && (
         <div className="mx-auto flex max-w-lg flex-1 flex-col items-center justify-center px-6 py-20 text-center">
-          <p className="serif text-3xl">No review items</p>
+          <p className="display text-3xl">No review items</p>
           <p className="mt-3 text-muted">The model auto-handled this BOM. Export and you are done.</p>
           <button
             type="button"
-            className="mt-8 rounded-full bg-navy px-5 py-2.5 text-sm text-paper"
+            className="mt-8 rounded-md bg-charcoal px-5 py-2.5 text-sm text-paper"
             onClick={() => setStage("done")}
           >
             Finish
@@ -574,31 +580,42 @@ function Welcome({
   onTemplate: () => void;
 }) {
   return (
-    <main className="relative mx-auto flex w-full max-w-5xl flex-1 flex-col px-6 pb-20 pt-12">
-      <p className="text-[12px] font-medium tracking-[0.18em] text-copper uppercase">For stores, trades, reliability, purchasing</p>
-      <h1 className="serif mt-4 max-w-3xl text-[52px] leading-[1.05] font-medium tracking-tight text-ink sm:text-[64px]">
-        Stop scrubbing spare parts line by line.
-      </h1>
-      <p className="mt-6 max-w-2xl text-[17px] leading-relaxed text-muted">
-        Drop the OEM BOM. SpareScrub reads plant usage, sister equipment, and lead times, then
-        auto-stocks the obvious, skips the noise, and puts only the expensive arguments in the room.
-      </p>
+    <main className="mx-auto w-full max-w-6xl px-4 pb-12 sm:px-6">
+      <section className="grid items-center gap-7 border-b border-line py-8 sm:py-12 md:grid-cols-[1.1fr_1fr] lg:gap-14">
+        <div>
+          <p className="eyebrow">Spare parts planning</p>
+          <h1 className="display mt-4 text-[clamp(2.7rem,5.5vw,4.875rem)] leading-[1.02]">
+            What should<br />we stock<span className="text-signal">?</span>
+          </h1>
+          <p className="mt-5 max-w-[45ch] text-base leading-relaxed text-muted lg:text-lg">
+            Compare an OEM parts list with 24 months of usage from 18 similar robots. See which spares to buy, which to skip and which need a closer look.
+          </p>
+          <button type="button" onClick={onDemo} className="primary mt-6 inline-flex items-center gap-5 px-5 py-3.5">
+            Run the Line 3 scrub <ArrowRight size={18} />
+          </button>
+          <p className="mt-3 font-mono text-xs text-muted">
+            Demo weld cell · {DEMO_EQUIPMENT.machines} robots · {demoBom.length} BOM lines
+          </p>
+        </div>
+        <figure className="overflow-hidden rounded-md bg-charcoal text-paper">
+          <Bearing />
+          <figcaption className="flex items-center justify-between gap-3 border-t border-paper/20 px-4 py-3 font-mono text-[11px] uppercase sm:text-xs">
+            <span><span className="text-signal">Fig. 01</span> / Bearing</span>
+            <span>6205-2RS</span>
+          </figcaption>
+        </figure>
+      </section>
 
-      <ol className="mt-10 grid gap-3 sm:grid-cols-3">
-        {[
-          ["1", "Drop the BOM", "CSV or Excel. Part number is enough."],
-          ["2", "We match history", "Sister machines, 24 months of issues, what’s already on the shelf."],
-          ["3", "You decide the rest", "Only the expensive, long-lead, or unknown parts make the agenda."],
-        ].map(([n, t, d]) => (
-          <li key={n} className="rounded-2xl bg-white/55 px-4 py-4">
-            <p className="text-[11px] tracking-wide text-copper uppercase">Step {n}</p>
-            <p className="mt-1 font-medium">{t}</p>
-            <p className="mt-1 text-sm text-muted">{d}</p>
-          </li>
-        ))}
-      </ol>
-
-      <div className="mt-10 grid gap-6 lg:grid-cols-[1.2fr_0.8fr]">
+      <section className="mt-8 grid items-center gap-6 md:grid-cols-[1fr_1.45fr] lg:gap-14">
+        <div>
+          <h2 className="display text-3xl">Use your own BOM<span className="text-signal">.</span></h2>
+          <p className="mt-3 max-w-[43ch] text-sm leading-relaxed text-muted">
+            Upload a CSV or Excel file to compare your bill of materials with the simulated {PLANT_NAME} catalog. Only the Part Number column is required.
+          </p>
+          <button type="button" onClick={onTemplate} className="mt-4 inline-flex items-center gap-2 py-2 text-left text-sm font-semibold text-rust hover:underline">
+            <FileSpreadsheet size={16} /> Download a template (prefilled demo BOM)
+          </button>
+        </div>
         <div className="flex flex-col gap-4">
           <div className="grid gap-3 sm:grid-cols-2">
             <label className="text-sm">
@@ -607,7 +624,7 @@ function Welcome({
                 value={equipName}
                 onChange={(e) => setEquipName(e.target.value)}
                 placeholder="Line 3 weld cell"
-                className="w-full rounded-2xl border border-line bg-white/70 px-3 py-2.5 text-sm outline-none focus:border-copper"
+                className="w-full rounded-md border border-line bg-white/70 px-3 py-2.5 text-sm focus:border-rust"
               />
             </label>
             <label className="text-sm">
@@ -617,7 +634,7 @@ function Welcome({
                 min={1}
                 value={fleet}
                 onChange={(e) => setFleet(Math.max(1, Number(e.target.value) || 1))}
-                className="w-full rounded-2xl border border-line bg-white/70 px-3 py-2.5 text-sm outline-none focus:border-copper"
+                className="w-full rounded-md border border-line bg-white/70 px-3 py-2.5 text-sm focus:border-rust"
               />
             </label>
           </div>
@@ -643,11 +660,10 @@ function Welcome({
             tabIndex={0}
             aria-label="Upload a spare-parts BOM"
             title="Drop the OEM BOM here"
-            className={`group relative cursor-pointer overflow-hidden rounded-3xl border border-dashed px-8 py-12 transition ${
-              dragOver ? "border-copper bg-copper/8" : "border-line bg-white/50 hover:border-copper/50 hover:bg-white/80"
+            className={`cursor-pointer rounded-md border border-dashed px-5 py-6 transition-colors ${
+              dragOver ? "border-rust bg-signal/10" : "border-muted/70 hover:border-rust hover:bg-signal/5"
             }`}
           >
-            <div className="pointer-events-none absolute inset-0 grain opacity-[0.07]" />
             <input
               ref={fileRef}
               type="file"
@@ -660,47 +676,20 @@ function Welcome({
                 e.target.value = "";
               }}
             />
-            <div className="flex flex-col items-start gap-4">
-              <span className="grid h-12 w-12 place-items-center rounded-2xl bg-navy text-paper">
-                <Upload size={20} />
-              </span>
-              <div>
-                <p className="text-lg font-medium">Drop a spare-parts BOM</p>
-                <p className="mt-1 text-sm text-muted">CSV or Excel. Part Number is the only required column.</p>
-              </div>
-              <span className="inline-flex items-center gap-2 text-sm text-copper-2">
+            <div className="flex flex-wrap items-center gap-x-4 gap-y-2">
+              <Upload size={21} />
+              <p className="font-semibold">Drop a spare-parts BOM</p>
+              <span className="ml-auto inline-flex items-center gap-2 text-sm font-semibold text-rust">
                 Browse files <ArrowRight size={14} />
               </span>
             </div>
           </div>
+          {error && <p role="alert" className="text-sm text-rose">{error}</p>}
         </div>
-
-        <div className="flex flex-col justify-between rounded-3xl bg-navy p-8 text-paper">
-          <div>
-            <Pill tone="copper">Demo plant data</Pill>
-            <p className="serif mt-5 text-3xl leading-tight">New Line 3 weld cell. 4 robots. OEM wants a warehouse.</p>
-            <p className="mt-3 text-sm leading-relaxed text-paper/65">
-              Scrub 40 lines against 24 months of history from 18 sister robots. Then test a 30-day delay against a $50,000 budget.
-            </p>
-          </div>
-          <button
-            type="button"
-            onClick={onDemo}
-            className="mt-8 inline-flex items-center justify-center gap-2 rounded-full bg-copper px-5 py-3 text-sm font-medium text-white hover:bg-copper-2"
-          >
-            Run the Line 3 scrub <Sparkles size={16} />
-          </button>
-        </div>
-      </div>
-
-      {error && <p className="mt-4 text-sm text-rose">{error}</p>}
-
-      <div className="mt-10 flex flex-wrap items-center gap-6 text-[13px] text-muted">
-        <button type="button" onClick={onTemplate} className="inline-flex items-center gap-2 hover:text-ink">
-          <FileSpreadsheet size={15} /> Download a template (prefilled demo BOM)
-        </button>
-        <span>Matches {PLANT_NAME} · nothing leaves this machine unless you add an API key</span>
-      </div>
+      </section>
+      <p className="mt-8 border-t border-line pt-4 text-xs leading-relaxed text-muted">
+        SpareScrub processes files in your browser. Using “Ask why” sends your scrub and question to the server, which uses OpenAI if configured.
+      </p>
     </main>
   );
 }
@@ -708,8 +697,8 @@ function Welcome({
 function Analyzer({ step }: { step: number }) {
   return (
     <main className="mx-auto flex w-full max-w-xl flex-1 flex-col justify-center px-6 py-20">
-      <p className="text-[12px] tracking-[0.18em] text-copper uppercase">Working</p>
-      <h2 className="serif mt-3 text-4xl">Reading the BOM like a planner would.</h2>
+      <p className="eyebrow">Checking the BOM</p>
+      <h2 className="display mt-3 text-4xl">Matching parts to simulated history.</h2>
       <ol className="mt-10 space-y-3">
         {ANALYZE_STEPS.map((label, i) => {
           const done = i < step;
@@ -717,13 +706,13 @@ function Analyzer({ step }: { step: number }) {
           return (
             <li
               key={label}
-              className={`flex items-center gap-3 rounded-2xl px-4 py-3 text-sm transition ${
-                active ? "bg-white shadow-sm" : ""
-              } ${done ? "text-ink" : active ? "text-ink" : "text-muted/60"}`}
+              className={`flex items-center gap-3 rounded-md px-4 py-3 text-sm transition ${
+                active ? "border-l-4 border-signal bg-white" : ""
+              } ${done ? "text-ink" : active ? "text-ink" : "text-muted"}`}
             >
               <span
-                className={`grid h-6 w-6 place-items-center rounded-full text-[11px] ${
-                  done ? "bg-sage text-white" : active ? "bg-copper text-white" : "bg-paper-2 text-muted"
+                className={`grid h-6 w-6 place-items-center rounded-md text-[11px] ${
+                  done ? "bg-sage text-white" : active ? "bg-signal text-ink" : "bg-paper-2 text-muted"
                 }`}
               >
                 {done ? <Check size={12} /> : i + 1}
@@ -754,41 +743,54 @@ function BriefingView({
 }) {
   const oemShare = briefing.oemSpend > 0 ? Math.min(100, (briefing.recommendedSpend / briefing.oemSpend) * 100) : 0;
   const stats = [
-    { label: "Buy without a meeting", value: briefing.autoStock, hint: "clear history, obvious call" },
-    { label: "Leave on the shelf", value: briefing.autoSkip, hint: `${briefing.alreadyCovered} already covered` },
-    { label: "Needs a human", value: briefing.needsReview, hint: "the actual agenda" },
+    { label: "Auto-buy", value: briefing.autoStock, hint: "Recommended for stock" },
+    { label: "Skip", value: briefing.autoSkip, hint: `${briefing.alreadyCovered} already covered` },
+    { label: "Needs review", value: briefing.needsReview, hint: "Awaiting a decision" },
   ];
   return (
-    <main className="mx-auto w-full max-w-5xl px-6 py-12">
-      <p className="text-[12px] tracking-[0.18em] text-copper uppercase">
-        {summary.equipmentName} · {partsPhrase(summary.parts.length, "line")}
-      </p>
-      <h2 className="serif mt-3 max-w-3xl text-4xl leading-tight sm:text-5xl">{briefing.headline}</h2>
-      <p className="mt-6 max-w-3xl text-[17px] leading-relaxed text-muted">{briefing.narrative}</p>
-
-      <div className="mt-10 grid gap-3 sm:grid-cols-3">
+    <main className="mx-auto w-full max-w-6xl px-4 py-8 sm:px-6 sm:py-10">
+      <p className="eyebrow">{summary.equipmentName} · {partsPhrase(summary.parts.length, "line")}</p>
+      <div className="mt-4 flex flex-wrap items-center justify-between gap-4">
+        <h2 className="display text-4xl leading-tight sm:text-5xl">
+          {briefing.needsReview
+            ? `${partsPhrase(briefing.needsReview)} ${briefing.needsReview === 1 ? "needs" : "need"} review`
+            : "Review complete"}
+          <span className="text-signal">.</span>
+        </h2>
+        <button type="button" onClick={onReview} className="primary inline-flex items-center gap-3 px-5 py-3">
+          {briefing.needsReview ? "Start review" : "See the result"} <ArrowRight size={16} />
+        </button>
+      </div>
+      <details className="mt-3 max-w-3xl text-sm leading-relaxed text-muted">
+        <summary className="w-fit text-rust hover:underline">Briefing notes · {briefing.coveragePct}% matched to simulated plant history</summary>
+        <p className="mt-3">{briefing.narrative}</p>
+      </details>
+      <div className="mt-7 grid grid-cols-3 divide-x divide-line border-y border-line py-5">
         {stats.map((s) => (
-          <div key={s.label} className="rounded-3xl bg-white/70 p-6">
-            <p className="text-[12px] tracking-wide text-muted uppercase">{s.label}</p>
-            <p className="serif mt-2 text-5xl">{s.value}</p>
-            <p className="mt-2 text-sm text-muted">{s.hint}</p>
+          <div key={s.label} className="px-3 first:pl-0 last:pr-0 sm:px-6">
+            <p className="text-[11px] text-muted uppercase sm:text-xs">{s.label}</p>
+            <p className="display mt-2 text-4xl sm:text-5xl">{s.value}</p>
+            <p className="mt-2 hidden text-sm text-muted sm:block">{s.hint}</p>
           </div>
         ))}
       </div>
-
-      <div className="mt-3 rounded-3xl border border-line/80 p-6">
-        <div className="flex flex-wrap items-end justify-between gap-4">
+      <div className="py-6">
+        <div className="flex flex-wrap items-end justify-between gap-3">
           <div>
-            <p className="text-[12px] text-muted uppercase tracking-wide">OEM ask vs recommended buy</p>
-            <p className="serif mt-2 text-3xl">
+            <p className="text-xs text-muted uppercase">Current buy / OEM request</p>
+            <p className="display mt-2 text-3xl">
               {money(briefing.recommendedSpend)}
               <span className="ml-2 text-xl text-muted">/ {money(briefing.oemSpend)}</span>
             </p>
           </div>
-          <p className="text-sm text-sage">{money(Math.max(0, briefing.savings))} not on a shelf</p>
+          <p className={`font-mono text-sm ${briefing.savings < 0 ? "text-rose" : "text-sage"}`}>
+            {briefing.savings === 0
+              ? "Matches OEM request"
+              : `${money(Math.abs(briefing.savings))} ${briefing.savings < 0 ? "above" : "below"} OEM request`}
+          </p>
         </div>
-        <div className="mt-4 h-2 overflow-hidden rounded-full bg-paper-2">
-          <div className="h-full rounded-full bg-sage" style={{ width: `${Math.max(oemShare, 4)}%` }} />
+        <div className="mt-4 h-2 bg-paper-2">
+          <div className="h-full bg-charcoal" style={{ width: `${oemShare}%` }} />
         </div>
       </div>
 
@@ -799,8 +801,8 @@ function BriefingView({
 
       {briefing.agenda.length > 0 && (
         <div className="mt-8">
-          <p className="text-[12px] tracking-wide text-muted uppercase">Meeting agenda</p>
-          <ul className="mt-3 divide-y divide-line/70 overflow-hidden rounded-3xl border border-line bg-white/70">
+          <h3 className="display text-2xl">Meeting agenda</h3>
+          <ul className="mt-3 divide-y divide-line/70 overflow-hidden rounded-md border border-line bg-white/70">
             {briefing.agenda.map((item, i) => (
               <li key={`${item.partNumber}-${i}`}>
                 <button
@@ -809,12 +811,12 @@ function BriefingView({
                   className="flex w-full items-center justify-between gap-4 px-4 py-3 text-left hover:bg-paper/80"
                 >
                   <span>
-                    <span className="font-mono text-[13px]">{item.partNumber}</span>
-                    <span className="ml-2 text-sm text-muted">{item.description}</span>
+                    <span className="block font-mono text-[13px] sm:inline">{item.partNumber}</span>
+                    <span className="text-sm text-muted sm:ml-2">{item.description}</span>
                   </span>
                   <span className="shrink-0 text-sm text-muted">
                     OEM {item.oemSuggested} → buy {item.buy}
-                    <span className="ml-2 hidden sm:inline">{money(item.unitCost)}</span>
+                    <span className="ml-2 hidden sm:inline">{money(item.unitCost)} each</span>
                   </span>
                 </button>
               </li>
@@ -827,25 +829,25 @@ function BriefingView({
         <button
           type="button"
           onClick={onReview}
-          className="inline-flex items-center gap-2 rounded-full bg-copper px-6 py-3 text-sm font-medium text-white hover:bg-copper-2"
+          className="inline-flex items-center gap-2 primary px-6 py-3"
         >
           {briefing.needsReview ? `Review ${partsPhrase(briefing.needsReview)}` : "See the result"} <ArrowRight size={16} />
         </button>
         <button
           type="button"
           onClick={onTable}
-          className="rounded-full border border-line bg-white/60 px-6 py-3 text-sm hover:bg-white"
+          className="rounded-md border border-line bg-white/60 px-6 py-3 text-sm hover:bg-white"
         >
           Browse every part
         </button>
         {onAcceptAll && (
-          <button type="button" onClick={onAcceptAll} className="rounded-full px-6 py-3 text-sm text-muted hover:text-ink">
+          <button type="button" onClick={onAcceptAll} className="rounded-md px-6 py-3 text-sm text-muted hover:text-ink">
             Accept remaining as modeled
           </button>
         )}
       </div>
       <p className="mt-6 text-sm text-muted">
-        {briefing.coveragePct}% of parts matched plant history · ~{briefing.meetingMinutesSaved} minutes of meeting avoided
+        {briefing.coveragePct}% of parts matched plant history · {briefing.meetingMinutesSaved} minutes of estimated review time saved
       </p>
     </main>
   );
@@ -893,38 +895,38 @@ function ReviewView({
   const progress = total ? ((index + (current.action === "pending" ? 0 : 1)) / total) * 100 : 0;
   const prompts = ["Why this qty?", "What does history say?", "Why not the OEM qty?"];
   return (
-    <main className="mx-auto grid w-full max-w-6xl flex-1 grid-cols-1 gap-8 px-6 py-8 lg:grid-cols-[1.15fr_0.85fr]">
-      <section className="rounded-3xl bg-white/75 p-8 shadow-sm">
-        <div className="h-1 overflow-hidden rounded-full bg-paper-2">
-          <div className="h-full bg-copper transition-all" style={{ width: `${Math.max(progress, 8)}%` }} />
+    <main className="mx-auto grid w-full max-w-6xl flex-1 grid-cols-1 items-start gap-6 px-4 py-6 sm:px-6 sm:py-8 lg:grid-cols-[1.15fr_0.85fr]">
+      <section className="rounded-md border border-line bg-white/60 p-4 sm:p-7">
+        <div className="h-1 overflow-hidden rounded-md bg-paper-2">
+          <div className="h-full bg-signal transition-all" style={{ width: `${Math.max(progress, 8)}%` }} />
         </div>
         <div className="mt-4 flex items-center justify-between gap-4">
           <p className="text-[12px] tracking-[0.16em] text-muted uppercase">
             {index + 1} of {total} · {partsPhrase(pendingCount)} still open
           </p>
           <div className="flex items-center gap-1">
-            <button type="button" className="rounded-full p-2 hover:bg-paper-2" onClick={onPrev} aria-label="Previous">
+            <button type="button" className="rounded-md p-2 hover:bg-paper-2" onClick={onPrev} aria-label="Previous">
               <ChevronLeft size={18} />
             </button>
-            <button type="button" className="rounded-full p-2 hover:bg-paper-2" onClick={onNext} aria-label="Next">
+            <button type="button" className="rounded-md p-2 hover:bg-paper-2" onClick={onNext} aria-label="Next">
               <ChevronRight size={18} />
             </button>
           </div>
         </div>
         <div className="mt-4 flex flex-wrap gap-2">
           <Pill tone={current.action === "pending" ? "rose" : "sage"}>
-            {current.action === "pending" ? "Needs a human" : decisionLabel(current.action)}
+            {current.action === "pending" ? "Needs review" : decisionLabel(current.action)}
           </Pill>
           <Pill tone={current.criticality === "high" ? "rose" : current.criticality === "medium" ? "gold" : "default"}>
             {current.criticality} criticality
           </Pill>
           <Pill>{current.match.quality === "none" ? "No plant history" : `${current.match.quality} match`}</Pill>
-          <Pill tone="navy">{Math.round(current.confidence)}% confidence</Pill>
+          <Pill tone="charcoal">{Math.round(current.confidence)}% confidence</Pill>
         </div>
         <h2 className="mt-6 font-mono text-2xl tracking-tight sm:text-3xl">{current.line.partNumber}</h2>
         <p className="mt-2 text-lg text-muted">
           {current.line.description}
-          <span className="text-ink/40"> · {current.line.manufacturer}</span>
+          <span className="text-muted"> · {current.line.manufacturer}</span>
         </p>
         <p className="mt-1 text-sm text-muted">{current.line.machineSystem}</p>
 
@@ -932,7 +934,7 @@ function ReviewView({
         <ul className="mt-5 space-y-2 text-sm text-muted">
           {current.reviewReasons.map((r) => (
             <li key={r} className="flex gap-2">
-              <span className="mt-1.5 h-1.5 w-1.5 shrink-0 rounded-full bg-copper" />
+              <span className="mt-1.5 h-1.5 w-1.5 shrink-0 rounded-md bg-signal" />
               {r}
             </li>
           ))}
@@ -944,91 +946,92 @@ function ReviewView({
         </ul>
 
         {usage.length > 0 && (
-          <div className="mt-8 rounded-2xl bg-paper px-4 py-3">
-            <div className="flex items-center justify-between text-[11px] tracking-wide text-muted uppercase">
+          <div className="mt-8 rounded-md bg-charcoal px-4 py-3">
+            <div className="flex items-center justify-between text-[11px] tracking-wide text-paper uppercase">
               <span>24-month issues</span>
               <span>trend {current.trend}</span>
             </div>
-            <Spark values={usage} className="mt-2 h-9 w-full text-copper" />
+            <Spark values={usage} className="mt-2 h-12 w-full text-signal" />
           </div>
         )}
       </section>
 
       <aside className="flex flex-col gap-4">
-        <div className="rounded-3xl bg-navy p-7 text-paper">
-          <p className="text-[12px] tracking-wide text-paper/55 uppercase">Buy for this cell</p>
+        <div className="rounded-md bg-charcoal p-4 sm:p-7 text-paper">
+          <p className="text-[12px] tracking-wide text-paper/80 uppercase">Buy for this cell</p>
           <div className="mt-5 grid grid-cols-2 gap-4">
             <div>
-              <p className="text-[11px] text-paper/50 uppercase">OEM asked</p>
-              <p className="serif text-4xl">{current.line.oemSuggested}</p>
-              <p className="mt-1 text-xs text-paper/45">{money(current.oemCost)}</p>
+              <p className="text-[11px] text-paper/80 uppercase">OEM asked</p>
+              <p className="display text-4xl">{current.line.oemSuggested}</p>
+              <p className="mt-1 text-xs text-paper/80">{money(current.oemCost)}</p>
             </div>
             <div>
-              <p className="text-[11px] text-copper uppercase">Model says</p>
-              <p className="serif text-4xl">{current.incrementalStock}</p>
-              <p className="mt-1 text-xs text-paper/45">{money(current.incrementalStock * current.line.unitCost)}</p>
+              <p className="text-[11px] text-signal uppercase">Model says</p>
+              <p className="display text-4xl">{current.incrementalStock}</p>
+              <p className="mt-1 text-xs text-paper/80">{money(current.incrementalStock * current.line.unitCost)}</p>
             </div>
           </div>
-          <div className="mt-6 flex items-center justify-between rounded-2xl bg-white/8 px-3 py-3">
+          <div className="mt-6 flex items-center justify-between rounded-md bg-white/8 px-3 py-3">
             <button
               type="button"
               aria-label="Decrease agreed quantity"
-              className="grid h-10 w-10 place-items-center rounded-full bg-white/10"
+              className="grid h-10 w-10 place-items-center rounded-md bg-white/10"
               onClick={() => onQty(Math.max(0, current.decidedQty - 1))}
             >
               <Minus size={16} />
             </button>
             <div className="text-center">
-              <p className="text-[11px] text-paper/50 uppercase">Agreed qty</p>
-              <p className="serif text-3xl">{current.decidedQty}</p>
+              <p className="text-[11px] text-paper/80 uppercase">Agreed qty</p>
+              <p className="display text-3xl">{current.decidedQty}</p>
             </div>
             <button
               type="button"
               aria-label="Increase agreed quantity"
-              className="grid h-10 w-10 place-items-center rounded-full bg-white/10"
+              className="grid h-10 w-10 place-items-center rounded-md bg-white/10"
               onClick={() => onQty(current.decidedQty + 1)}
             >
               <Plus size={16} />
             </button>
           </div>
-          <p className="mt-3 text-xs text-paper/45">
+          <p className="mt-3 text-xs text-paper/80">
             On hand {current.onHand} · min {current.minStock} / max {current.maxStock} · {current.line.leadTimeDays} day lead
           </p>
           <textarea
             value={current.note}
             onChange={(e) => onNote(e.target.value)}
             placeholder="Note for stores / trades / purchasing…"
-            className="mt-5 w-full resize-none rounded-2xl bg-white/8 px-3 py-2 text-sm text-paper placeholder:text-paper/35 outline-none focus-visible:ring-2 focus-visible:ring-paper/40"
+            aria-label="Review note"
+            className="mt-5 w-full resize-none rounded-md bg-white/8 px-3 py-2 text-sm text-paper placeholder:text-paper/75 focus-visible:ring-2 focus-visible:ring-paper/40"
             rows={2}
           />
           <div className="mt-5 flex gap-2">
             <button
               type="button"
               onClick={onAccept}
-              className="flex-1 rounded-full bg-copper py-3 text-sm font-medium hover:bg-copper-2"
+              className="flex-1 primary py-3"
             >
               Accept {current.decidedQty}
             </button>
-            <button type="button" onClick={onSkip} className="rounded-full bg-white/10 px-4 py-3 text-sm">
+            <button type="button" onClick={onSkip} className="rounded-md bg-white/10 px-4 py-3 text-sm">
               Stock none
             </button>
           </div>
-          <p className="mt-4 flex items-center gap-1.5 text-[11px] text-paper/40">
+          <p className="mt-4 flex items-center gap-1.5 text-[11px] text-paper/80">
             <Keyboard size={12} /> Y accept · N none · ← → move
           </p>
         </div>
 
-        <div className="rounded-3xl border border-line bg-white/60 p-5">
+        <div className="rounded-md border border-line bg-white/60 p-5">
           <button
             type="button"
-            className="flex w-full items-center justify-between text-sm font-medium"
+            className="flex w-full items-center justify-between text-sm font-semibold"
             aria-expanded={askOpen}
             onClick={() => setAskOpen(!askOpen)}
           >
             <span className="inline-flex items-center gap-2">
               <MessageCircle size={16} /> Ask why
             </span>
-            {askOpen ? <X size={16} /> : <Sparkles size={16} className="text-copper" />}
+            {askOpen ? <X size={16} /> : <Sparkles size={16} className="text-rust" />}
           </button>
           <div className="mt-3 flex flex-wrap gap-1.5">
             {prompts.map((p) => (
@@ -1039,7 +1042,7 @@ function ReviewView({
                   setAskOpen(true);
                   onAsk(p);
                 }}
-                className="rounded-full bg-paper px-2.5 py-1 text-[11px] text-muted hover:text-ink"
+                className="rounded-md bg-paper px-2.5 py-1 text-[11px] text-muted hover:text-ink"
               >
                 {p}
               </button>
@@ -1054,7 +1057,7 @@ function ReviewView({
                 {askThread.map((t, i) => (
                   <div key={`${t.q}-${i}`}>
                     <div className="flex items-center justify-between gap-2">
-                      <p className="font-medium">{t.q}</p>
+                      <p className="font-semibold">{t.q}</p>
                       <span className="shrink-0 text-[10px] tracking-wide text-muted uppercase">
                         {t.source === "openai" ? "OpenAI" : "Local planner"}
                       </span>
@@ -1074,10 +1077,10 @@ function ReviewView({
                 <input
                   value={askInput}
                   onChange={(e) => setAskInput(e.target.value)}
-                  className="flex-1 rounded-full border border-line bg-paper px-3 py-2 text-sm outline-none focus-visible:ring-2 focus-visible:ring-copper/50"
+                  className="min-w-0 flex-1 rounded-md border border-line bg-paper px-3 py-2 text-sm focus-visible:ring-2 focus-visible:ring-copper/50"
                   placeholder="Ask about this part"
                 />
-                <button type="submit" aria-label="Send question" className="rounded-full bg-navy px-3 py-2 text-paper">
+                <button type="submit" aria-label="Send question" className="rounded-md bg-charcoal px-3 py-2 text-paper">
                   <ArrowRight size={16} />
                 </button>
               </form>
@@ -1114,12 +1117,12 @@ function TableView({
   onReviewPart: (part: ScrubResult) => void;
 }) {
   return (
-    <main className="mx-auto w-full max-w-6xl px-6 py-8">
+    <main className="mx-auto w-full max-w-6xl px-4 py-8 sm:px-6">
       <div className="flex flex-wrap items-end justify-between gap-4">
         <div>
-          <h2 className="serif text-3xl">Every part</h2>
+          <h2 className="display text-3xl">Every part</h2>
           <p className="mt-1 text-sm text-muted">
-            {money(briefing.recommendedSpend)} recommended vs {money(briefing.oemSpend)} OEM · {partsPhrase(filtered.length)} shown
+            {money(briefing.recommendedSpend)} current buy vs {money(briefing.oemSpend)} OEM · {partsPhrase(filtered.length)} shown
           </p>
         </div>
         <input
@@ -1127,10 +1130,10 @@ function TableView({
           onChange={(e) => setQuery(e.target.value)}
           placeholder="Search part, description…"
           aria-label="Search parts"
-          className="w-full max-w-xs rounded-full border border-line bg-white/70 px-4 py-2 text-sm outline-none focus-visible:ring-2 focus-visible:ring-copper/50"
+          className="w-full max-w-xs rounded-md border border-line bg-white/70 px-4 py-2 text-sm focus-visible:ring-2 focus-visible:ring-copper/50"
         />
       </div>
-      <div className="mt-5 flex flex-wrap gap-2">
+      <div className="mt-5 flex flex-wrap gap-1 sm:gap-2">
         {(
           [
             ["all", "All"],
@@ -1143,23 +1146,24 @@ function TableView({
             key={id}
             type="button"
             onClick={() => setFilter(id)}
-            className={`rounded-full px-3 py-1.5 text-sm ${filter === id ? "bg-navy text-paper" : "bg-white/70 text-muted"}`}
+            aria-pressed={filter === id}
+            className={`rounded-md px-2 py-2 text-sm sm:px-3 ${filter === id ? "bg-charcoal text-paper" : "bg-white/70 text-muted"}`}
           >
             {label}
           </button>
         ))}
       </div>
-      <div className="mt-6 overflow-auto rounded-3xl border border-line bg-white/70">
-        <table className="w-full min-w-[720px] text-left text-sm">
-          <thead className="sticky top-0 bg-paper-2/95 text-[11px] tracking-wide text-muted uppercase">
+      <div className="mt-6 overflow-auto rounded-md border border-line bg-white/70">
+        <table className="parts-table w-full min-w-[720px] text-left text-sm [overflow-wrap:normal]" aria-label="Spare parts and buy quantities">
+          <thead className="sticky top-0 bg-charcoal text-[11px] text-paper uppercase">
             <tr>
-              <th className="px-4 py-3 font-medium">Part</th>
-              <th className="px-4 py-3 font-medium">OEM</th>
-              <th className="px-4 py-3 font-medium">Buy</th>
-              <th className="px-4 py-3 font-medium">On hand</th>
-              <th className="px-4 py-3 font-medium">Call</th>
-              <th className="px-4 py-3 font-medium">Cost</th>
-              <th className="px-4 py-3 font-medium">Vs OEM</th>
+              <th className="px-4 py-3 font-semibold">Part</th>
+              <th className="px-4 py-3 font-semibold">OEM</th>
+              <th className="px-4 py-3 font-semibold">Buy</th>
+              <th className="px-4 py-3 font-semibold">On hand</th>
+              <th className="px-4 py-3 font-semibold">Call</th>
+              <th className="px-4 py-3 font-semibold">Cost</th>
+              <th className="px-4 py-3 font-semibold">Vs OEM</th>
             </tr>
           </thead>
           <tbody>
@@ -1170,14 +1174,21 @@ function TableView({
                   onClick={() => setExpanded(expanded === p ? null : p)}
                 >
                   <td className="px-4 py-3">
-                    <p className="font-mono text-[13px]">{p.line.partNumber}</p>
+                    <button
+                      type="button"
+                      aria-expanded={expanded === p}
+                      className="text-left font-mono text-[13px] text-rust hover:underline"
+                    >
+                      {p.line.partNumber}
+                    </button>
                     <p className="text-muted">{p.line.description}</p>
                   </td>
-                  <td className="px-4 py-3">{p.line.oemSuggested}</td>
-                  <td className="px-4 py-3" onClick={(e) => e.stopPropagation()}>
+                  <td data-label="OEM" className="px-4 py-3">{p.line.oemSuggested}</td>
+                  <td data-label="Buy" className="px-4 py-3" onClick={(e) => e.stopPropagation()}>
                     <input
                       type="number"
                       min={0}
+                      aria-label={`Buy quantity for ${p.line.partNumber}`}
                       value={p.decidedQty}
                       onChange={(e) =>
                         onQty(p, Math.max(0, Math.min(MAX_DECIDED_QTY, Number(e.target.value) || 0)))
@@ -1185,8 +1196,8 @@ function TableView({
                       className="w-16 rounded-md border border-line bg-paper px-2 py-1"
                     />
                   </td>
-                  <td className="px-4 py-3">{p.onHand}</td>
-                  <td className="px-4 py-3">
+                  <td data-label="On hand" className="px-4 py-3">{p.onHand}</td>
+                  <td data-label="Call" className="px-4 py-3">
                     <Pill
                       tone={
                         p.decision === "needs_review" ? "rose" : p.decision === "auto_stock" ? "sage" : "default"
@@ -1195,8 +1206,8 @@ function TableView({
                       {decisionLabel(p.action === "pending" ? p.decision : p.action)}
                     </Pill>
                   </td>
-                  <td className="px-4 py-3">{money(p.decidedQty * p.line.unitCost)}</td>
-                  <td className={`px-4 py-3 ${p.savingsVsOem > 0 ? "text-sage" : p.savingsVsOem < 0 ? "text-rose" : "text-muted"}`}>
+                  <td data-label="Cost" className="px-4 py-3">{money(p.decidedQty * p.line.unitCost)}</td>
+                  <td data-label="Vs OEM" className={`px-4 py-3 ${p.savingsVsOem > 0 ? "text-sage" : p.savingsVsOem < 0 ? "text-rose" : "text-muted"}`}>
                     {money(p.savingsVsOem)}
                   </td>
                 </tr>
@@ -1207,7 +1218,7 @@ function TableView({
                       {p.decision === "needs_review" && (
                         <button
                           type="button"
-                          className="mt-2 text-copper-2 hover:underline"
+                          className="mt-2 text-rust hover:underline"
                           onClick={() => onReviewPart(p)}
                         >
                           Open in review
@@ -1244,8 +1255,8 @@ function DoneView({
   const agreedCost = summary.parts.reduce((a, p) => a + p.decidedQty * p.line.unitCost, 0);
   return (
     <main className="mx-auto flex w-full max-w-2xl flex-1 flex-col justify-center px-6 py-16">
-      <p className="text-[12px] tracking-[0.18em] text-copper uppercase">Scrub closed</p>
-      <h2 className="serif mt-3 text-5xl leading-tight">The room can go back to work.</h2>
+      <p className="eyebrow">Scrub closed</p>
+      <h2 className="display mt-3 text-5xl leading-tight">Your buy list is ready<span className="text-signal">.</span></h2>
       <p className="mt-5 text-lg text-muted">
         {partsPhrase(buys.length)} to buy for {summary.equipmentName}. {money(agreedCost)} against an OEM ask of{" "}
         {money(briefing.oemSpend)}.
@@ -1256,12 +1267,12 @@ function DoneView({
         </button>
       )}
       {buys.length > 0 && (
-        <ul className="mt-8 divide-y divide-line/70 overflow-hidden rounded-3xl border border-line bg-white/70">
+        <ul className="mt-8 divide-y divide-line/70 overflow-hidden rounded-md border border-line bg-white/70">
           {buys.map((p, i) => (
             <li key={`${p.line.partNumber}-${i}`} className="flex items-center justify-between gap-3 px-4 py-2.5 text-sm">
               <span>
                 <span className="font-mono text-[13px]">{p.line.partNumber}</span>
-                <span className="ml-2 text-muted">{p.line.description}</span>
+                <span className="block text-muted sm:ml-2 sm:inline">{p.line.description}</span>
               </span>
               <span className="shrink-0">
                 {p.decidedQty} · {money(p.decidedQty * p.line.unitCost)}
@@ -1274,14 +1285,14 @@ function DoneView({
         <button
           type="button"
           onClick={onExport}
-          className="inline-flex items-center gap-2 rounded-full bg-navy px-6 py-3 text-sm text-paper"
+          className="inline-flex items-center gap-2 rounded-md bg-charcoal px-6 py-3 text-sm text-paper"
         >
           <Download size={16} /> Export the decision
         </button>
         <button
           type="button"
           onClick={onReset}
-          className="inline-flex items-center gap-2 rounded-full border border-line px-6 py-3 text-sm"
+          className="inline-flex items-center gap-2 rounded-md border border-line px-6 py-3 text-sm"
         >
           <RotateCcw size={16} /> New BOM
         </button>

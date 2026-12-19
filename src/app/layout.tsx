@@ -1,10 +1,11 @@
 import type { Metadata } from "next";
+import "./ra.css";
 import "./globals.css";
 
 export const metadata: Metadata = {
-  title: "SpareScrub — spare parts without the meeting",
+  title: "SpareScrub | Spare parts planning",
   description:
-    "Upload an OEM spare-parts BOM. SpareScrub reads plant usage, sister equipment, and lead times, then tells you what to stock — and what not to argue about.",
+    "Compare an OEM spare parts list with simulated plant history, review stocking quantities and test supplier delays against a launch budget.",
 };
 
 export default function RootLayout({ children }: Readonly<{ children: React.ReactNode }>) {
