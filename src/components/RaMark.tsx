@@ -3,7 +3,7 @@ export function RaMark() {
     <a
       className="ra-mark"
       href="https://ronald-andrews-automation.vercel.app/#demo-spare-scrub"
-      aria-label="Ronald Andrews portfolio, project 08"
+      aria-label="Ronald Andrews portfolio, project 05"
       title="View this project in Ronald Andrews’ portfolio"
       target="_blank"
       rel="noopener noreferrer"
@@ -16,7 +16,7 @@ export function RaMark() {
         />
         <path fill="var(--ra-orange)" d="M76 31h8v9h-8z" />
       </svg>
-      <span>08</span>
+      <span>05</span>
     </a>
   );
 }
