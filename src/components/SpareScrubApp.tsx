@@ -17,6 +17,7 @@ import {
   Upload,
   X,
 } from "lucide-react";
+import LeadTimeScenario from "./LeadTimeScenario";
 import { demoBom, DEMO_EQUIPMENT } from "@/lib/demo-bom";
 import {
   applyAllPending,
@@ -376,7 +377,7 @@ export default function SpareScrubApp() {
 
   return (
     <div className="flex min-h-full flex-1 flex-col">
-      <header className="sticky top-0 z-20 flex items-center justify-between border-b border-line/70 bg-paper/80 px-5 py-3 backdrop-blur-md">
+      <header className="sticky top-0 z-20 flex flex-wrap items-center justify-between gap-2 border-b border-line/70 bg-paper/80 px-3 py-3 backdrop-blur-md sm:px-5">
         <button
           type="button"
           className="flex items-center gap-3 text-left"
@@ -397,7 +398,7 @@ export default function SpareScrubApp() {
             </span>
           </span>
         </button>
-        <div className="flex items-center gap-2 text-[12px] text-muted">
+        <div className="flex flex-wrap items-center gap-1 text-[12px] text-muted sm:gap-2">
           {summary && stage !== "welcome" && stage !== "analyzing" && (
             <>
               {(
@@ -679,7 +680,7 @@ function Welcome({
             <Pill tone="copper">Demo plant data</Pill>
             <p className="serif mt-5 text-3xl leading-tight">New Line 3 weld cell. 4 robots. OEM wants a warehouse.</p>
             <p className="mt-3 text-sm leading-relaxed text-paper/65">
-              40 spare-part lines against 18 sister robots and 24 months of issues. See the 12-minute version of a 3-hour scrub.
+              Scrub 40 lines against 24 months of history from 18 sister robots. Then test a 30-day delay against a $50,000 budget.
             </p>
           </div>
           <button
@@ -790,6 +791,11 @@ function BriefingView({
           <div className="h-full rounded-full bg-sage" style={{ width: `${Math.max(oemShare, 4)}%` }} />
         </div>
       </div>
+
+      <LeadTimeScenario
+        summary={summary}
+        onExport={(csv) => downloadText(exportName(summary).replace(/\.csv$/, "-scenario.csv"), csv)}
+      />
 
       {briefing.agenda.length > 0 && (
         <div className="mt-8">

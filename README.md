@@ -3,7 +3,7 @@
 [![Next.js 16](https://img.shields.io/badge/Next.js-16-000000?style=flat-square&logo=nextdotjs)](https://nextjs.org)
 [![React 19](https://img.shields.io/badge/React-19-149eca?style=flat-square&logo=react)](https://react.dev)
 [![TypeScript 5](https://img.shields.io/badge/TypeScript-5-3178c6?style=flat-square&logo=typescript)](https://www.typescriptlang.org)
-[![Unit & API Tests](https://img.shields.io/badge/Vitest-22%20passed-16a34a?style=flat-square&logo=vitest)](#verification--testing)
+[![Unit & API Tests](https://img.shields.io/badge/Vitest-29%20passed-16a34a?style=flat-square&logo=vitest)](#verification--testing)
 [![AI + Deterministic](https://img.shields.io/badge/AI%20%2B%20Deterministic-Works%20Offline%20%2F%20Zero%20API%20Key-c45c26?style=flat-square)](#instant-offline-demo-mode)
 
 **AI + deterministic spare-parts BOM scrubber for manufacturing capital launches.** Replaces 3-hour, four-team line-by-line spare-parts review meetings by matching OEM spare lists against sister-fleet maintenance history, auto-deciding the obvious items, and isolating only the high-cost, long-lead, or unknown parts that genuinely require human judgment.
@@ -32,6 +32,8 @@ flowchart LR
 
     Engine --> Triage["3-Way Triage: Auto-Stock / Auto-Skip / Needs Review"]
     Triage --> Briefing["Executive Briefing & Cost Delta"]
+    Briefing --> Delay["Lead time scenario · read-only model comparison"]
+    Delay --> Compare["Separate planning CSV"]
     Triage --> Deck["Keyboard Review Deck (Y / N / Qty Override)"]
     Triage --> Export["Formula-Safe CSV Export (UTF-8 BOM)"]
 
@@ -88,6 +90,19 @@ Open [http://localhost:3000](http://localhost:3000). **No API key or database se
 
 ---
 
+## Demo a supplier delay
+
+On the **Briefing** screen, expand **What if suppliers run late?** The synthetic Line 3 example starts at a modeled buy of **$46,554**.
+
+1. Keep **All manufacturers** and **30** extra days. Enter **50,000** as the illustrative USD budget. The buy rises to **$50,124**, or **$124 over budget**.
+2. Open **Model inputs** on the teach pendant. Its target rises from one to two while stores holds one. That explains **$2,850** of the **$3,570** increase. The robot cable accounts for the other **$720**.
+3. Select **Gems**. The full BOM returns to **$46,554**, but the flow switch now needs review. A change in lead time can trigger a new decision even when the cost stays flat.
+4. Choose **Export scenario CSV** to compare all BOM lines, including unchanged items. The standard **Export** still contains the meeting decisions.
+
+The comparison reruns the same stocking and triage rules with a fixed number of days added to the selected manufacturer's quoted lead times. It uses original model quantities on both sides, ignoring meeting overrides. Extended costs round to cents per line. Missing or zero prices on proposed buys suppress the budget verdict. The budget is a comparison only and never changes a stocking recommendation.
+
+---
+
 ## Supported BOM Columns
 
 Only **Part Number** is required. Headers are matched case-insensitively with flexible aliases:
@@ -109,7 +124,8 @@ Only **Part Number** is required. Headers are matched case-insensitively with fl
 
 ## Verification & Testing
 
-- **22 Vitest unit & API route tests** across **4 test files** (`npm test`):
+- **29 Vitest unit & API route tests** across **5 test files** (`npm test`):
+  - `src/lib/lead-time.test.ts` — cost and triage deltas, manufacturer scope, repeated parts, read-only decisions, invalid inputs, price gaps and scenario exports.
   - `src/lib/format.test.ts` — currency/percent guards, CSV formula-injection neutralization (`csvSafe`), label mapping.
   - `src/lib/parse.test.ts` — 40-line template round-trip, leading-zero/`1E5` preservation, `sep=;` & EU/accounting numbers, junk-row filtering, UTF-16LE decoding, multi-sheet XLSX picking, 20 MB cap.
   - `src/lib/engine.test.ts` — 40-line demo BOM invariants (`ROP >= min`), catalog alignment, exact/alias/family matching, open-work briefing lifecycle, `applyDecision` finite clamps, CSV export columns, deterministic `localAnswer` branches.
@@ -121,7 +137,7 @@ Only **Part Number** is required. Headers are matched case-insensitively with fl
 | `npm run dev` | Start Next.js dev server on `http://localhost:3000` |
 | `npm run build` | Compile production bundle (100% offline-capable) |
 | `npm run start` | Serve production build |
-| `npm test` | Run all 22 Vitest unit & API route tests |
+| `npm test` | Run all 29 Vitest unit & API route tests |
 | `npm run typecheck` | Run strict `tsc --noEmit` check |
 | `npm run lint` | Run ESLint |
 
@@ -137,10 +153,12 @@ src/
     api/ask/route.ts            Validated Q&A route (local deterministic fallback + optional OpenAI)
     api/ask/route.test.ts       API route tests (400 guards + zero-key local fallback)
   components/
+    LeadTimeScenario.tsx        Manufacturer delay and budget comparison
     SpareScrubApp.tsx           Welcome, Analyzer, Briefing, Review Deck, Table & Done views
   lib/
     demo-bom.ts                 40-line synthetic FANUC R-2000iD robotic weld-cell OEM BOM
     plant.ts                    32-part synthetic Body Shop Lines 1–2 plant catalog (24-mo history)
+    lead-time.ts                Compare model decisions and export delay scenarios
     engine.ts                   Matching, safety-stock/ROP math, triage, briefing & local Q&A
     parse.ts                    RFC-4180 CSV + multi-sheet Excel parser & template exporter
     format.ts                   Currency/number formatting & formula-safe CSV quoting
