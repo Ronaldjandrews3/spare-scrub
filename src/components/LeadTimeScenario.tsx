@@ -22,19 +22,19 @@ export default function LeadTimeScenario(props: Props) {
   // Defer the first model run until requested, then keep inputs while collapsed.
   const [open, setOpen] = useState<boolean | null>(null);
   return (
-    <section className="mt-3 overflow-hidden rounded-3xl bg-white/70">
+    <section className="overflow-hidden rounded-md border border-line bg-white/70">
       <h3>
         <button
           type="button"
           aria-expanded={!!open}
           aria-controls="lead-scenario"
           onClick={() => setOpen(!open)}
-          className="flex w-full items-center gap-3 bg-navy p-5 text-left text-paper sm:px-6"
+          className="flex w-full items-center gap-3 bg-charcoal p-4 text-left text-paper hover:bg-ink focus-visible:-outline-offset-4 sm:p-6"
         >
-          <Timer aria-hidden size={24} className="shrink-0 text-orange-300" />
+          <Timer aria-hidden size={24} className="shrink-0 text-signal" />
           <span className="flex-1">
-            <span className="block text-xs font-medium tracking-widest text-orange-200 uppercase">Lead time scenario</span>
-            <span className="serif mt-1 block text-xl sm:text-2xl">What if suppliers run late?</span>
+            <span className="block text-xs text-signal uppercase">Lead time scenario</span>
+            <span className="display mt-1 block text-xl sm:text-2xl">What if suppliers run late?</span>
           </span>
           <span className="hidden text-sm sm:block">{open ? "Close" : "Test the budget"}</span>
           <ChevronDown aria-hidden size={18} className={open ? "rotate-180" : ""} />
@@ -64,38 +64,38 @@ function Comparison({ summary, onExport }: Props) {
   const max = Math.max(1, baseCents, delayedCents, cap ?? 0);
 
   return (
-    <div className="p-5 sm:p-6">
+    <div className="p-4 sm:p-6">
       <p className="text-sm leading-relaxed text-muted">
-        Both totals use the full BOM and the original model, excluding meeting overrides. Try a delay
-        without changing your quantities, notes or review queue.
+        Both totals use the full BOM and the original model, excluding meeting overrides. Try 30 extra days
+        against a $50,000 budget. This scenario leaves your quantities, notes and review queue unchanged.
       </p>
       <div className="mt-5 grid gap-4 sm:grid-cols-2 lg:grid-cols-[1fr_1.55fr_1fr]">
-        <label className="min-w-0 text-sm font-medium">
+        <label className="min-w-0 text-sm font-semibold">
           Manufacturer
           <select value={manufacturer} onChange={(e) => setManufacturer(e.target.value)}
-            className="mt-2 block h-11 w-full rounded-xl border border-line bg-white px-2 font-normal">
+            className="mt-2 block h-11 w-full rounded-md border border-line bg-white px-2 font-normal">
             <option value="">All manufacturers</option>
             {manufacturers.map((name) => <option key={name} value={name}>{name}</option>)}
           </select>
         </label>
         <fieldset className="min-w-0 sm:order-last sm:col-span-2 lg:order-none lg:col-span-1">
-          <legend className="text-sm font-medium">Extra days</legend>
-          <div className="mt-2 grid grid-cols-6 rounded-xl bg-paper-2 p-1 text-sm">
+          <legend className="text-sm font-semibold">Extra days</legend>
+          <div className="mt-2 grid grid-cols-6 rounded-md border border-line bg-paper p-1 font-mono text-sm">
             {delayOptions.map((n) => (
               <button type="button" key={n} aria-pressed={days === n}
                 onClick={() => setDays(n)}
-                className={`h-9 rounded-lg ${days === n ? "bg-navy text-white" : "hover:bg-white/75"}`}>
+                className={`h-9 rounded-sm ${days === n ? "bg-signal text-ink" : "hover:bg-paper-2"}`}>
                 {n}
               </button>
             ))}
           </div>
         </fieldset>
-        <label className="min-w-0 text-sm font-medium">
+        <label className="min-w-0 text-sm font-semibold">
           Launch budget (USD)
           <input inputMode="numeric" placeholder="Optional" value={budget}
             aria-invalid={invalid} aria-describedby={invalid ? "budget-error" : undefined}
             onChange={(e) => setBudget(e.target.value)}
-            className="mt-2 block h-11 w-full rounded-xl border border-line bg-white px-3 font-normal tabular-nums" />
+            className="mt-2 block h-11 w-full rounded-md border border-line bg-white px-3 font-normal tabular-nums" />
           {invalid && <span id="budget-error" className="mt-1 block font-normal text-rose">Enter whole dollars, e.g. 50,000.</span>}
         </label>
       </div>
@@ -104,23 +104,23 @@ function Comparison({ summary, onExport }: Props) {
         <p role="alert" className="mt-5 text-rose">Check the BOM values. The projected costs exceed the supported range.</p>
       ) : (
         <>
-          <div className="mt-5 rounded-2xl bg-paper px-4 py-5 tabular-nums sm:px-5">
+          <div className="mt-5 border-y border-line py-5 tabular-nums">
             <div className="space-y-3">
               {[
-                { label: "Original buy", value: baseCents, color: "bg-navy" },
-                { label: `With ${days}-day delay`, value: delayedCents, color: "bg-copper" },
+                { label: "Original buy", value: baseCents, color: "bg-charcoal" },
+                { label: `With ${days}-day delay`, value: delayedCents, color: "bg-signal" },
               ].map(({ label, value, color }) => (
                 <div key={label} className="grid grid-cols-2 items-center gap-2 text-sm sm:grid-cols-[9rem_1fr_8rem]">
                   <span>{label}</span>
-                  <div aria-hidden className="relative order-last col-span-2 h-2.5 rounded-full bg-line/65 sm:order-none sm:col-span-1">
-                    <div className={`h-full rounded-full motion-safe:transition-[width] ${color}`}
+                  <div aria-hidden className="relative order-last col-span-2 h-3 bg-paper-2 sm:order-none sm:col-span-1">
+                    <div className={`h-full motion-safe:transition-[width] ${color}`}
                       style={{ width: `${100 * value / max}%` }} />
                     {gap !== null && cap !== null && (
                       <div className="absolute -top-1 h-[calc(100%+0.5rem)] w-0.5 -translate-x-px bg-ink"
                         style={{ left: `${100 * cap / max}%` }} />
                     )}
                   </div>
-                  <span className="text-right font-semibold [overflow-wrap:anywhere]">{amount(value)}</span>
+                  <span className="text-right font-mono [overflow-wrap:anywhere]">{amount(value)}</span>
                 </div>
               ))}
             </div>
@@ -131,7 +131,7 @@ function Comparison({ summary, onExport }: Props) {
                 </p>
               ) : (
                 <>
-                  <p className="serif text-2xl">
+                  <p className="display text-2xl">
                     {delayedCents === baseCents ? "No change in cost" :
                       `${amount(Math.abs(delayedCents - baseCents))} ${delayedCents > baseCents ? "more" : "less"}`}
                   </p>
@@ -152,24 +152,24 @@ function Comparison({ summary, onExport }: Props) {
               {(showAll ? changes : changes.slice(0, 4)).map(({ before, after, lineNumber, delta, needsPrice }) => (
                 <li key={lineNumber} className="grid gap-2 py-4 text-sm sm:grid-cols-[minmax(0,1.2fr)_minmax(0,1fr)_7.5rem] sm:items-start">
                   <div className="min-w-0 [overflow-wrap:anywhere]">
-                    <p className="font-medium">{before.line.description}</p>
+                    <p className="font-semibold">{before.line.description}</p>
                     <p className="mt-1 text-xs text-muted">Line {lineNumber} · {before.line.manufacturer} · {before.line.partNumber}</p>
                   </div>
                   <div className="tabular-nums">
                     <p>{before.line.leadTimeDays} → {after.line.leadTimeDays} days · Buy {before.incrementalStock} → {after.incrementalStock}</p>
                     <p className="mt-1 text-xs text-muted">
                       {before.onHand} on hand · {before.decision !== after.decision && `${triage[before.decision]} → `}
-                      <strong className={after.decision === "needs_review" ? "text-rose" : "text-navy"}>{triage[after.decision]}</strong>
+                      <strong className={after.decision === "needs_review" ? "text-rose" : "text-charcoal"}>{triage[after.decision]}</strong>
                     </p>
                   </div>
                   <span className="font-semibold tabular-nums sm:text-right">
                     {needsPrice ? "Price needed" : delta === 0 ? "No cost change" : `${delta > 0 ? "+" : ""}${amount(delta)}`}
                   </span>
                   <details className="text-sm sm:col-span-3">
-                    <summary className="w-fit cursor-pointer text-copper-2 hover:underline">
+                    <summary className="w-fit cursor-pointer text-rust hover:underline">
                       Model inputs<span className="sr-only"> for BOM line {lineNumber}</span>
                     </summary>
-                    <p className="mt-2 rounded-xl bg-paper px-3 py-2 leading-relaxed text-muted">
+                    <p className="mt-2 rounded-md bg-paper px-3 py-2 leading-relaxed text-muted">
                       {needsPrice ? "Price needed" : usd.format(before.line.unitCost) + " each"} ·
                       {" "}Target stock {before.recommendedStock} → {after.recommendedStock} ·
                       {" "}Safety stock {before.safetyStock} → {after.safetyStock} ·
@@ -185,11 +185,11 @@ function Comparison({ summary, onExport }: Props) {
           )}
           <div className="mt-3 flex flex-wrap items-center justify-between gap-3 text-sm">
             <button type="button" disabled={invalid} onClick={() => onExport(exportScenarioCsv(scenario, cap))}
-              className="inline-flex items-center gap-2 rounded-full border border-line px-4 py-2.5 hover:bg-paper disabled:opacity-50">
+              className="inline-flex items-center gap-2 rounded-md border border-line px-4 py-2.5 hover:bg-paper disabled:opacity-50">
               <Download size={15} aria-hidden /> Export scenario CSV
             </button>
             {changes.length > 4 && (
-              <button type="button" className="py-2 text-copper-2 hover:underline" onClick={() => setShowAll(!showAll)}>
+              <button type="button" className="py-2 text-rust hover:underline" onClick={() => setShowAll(!showAll)}>
                 {showAll ? "Show top four" : `See all ${changes.length} changes`}
               </button>
             )}

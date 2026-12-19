@@ -60,7 +60,7 @@ Running the shipped **Line 3 Robotic Weld Cell** synthetic dataset (`4 × FANUC 
 - **Zero-corruption part numbers:** CSV is parsed directly with a strict RFC-4180 splitter (supporting `sep=`, `;`, tab, UTF-16LE/BE BOMs) and Excel uses `raw: false`, preserving leading zeros (`0012345`) and scientific-looking IDs (`1E5`).
 - **Multi-sheet Excel picking & dirty-number tolerance:** Automatically selects the BOM tab over `ReadMe` cover sheets, handles `$`/`€`/`£`/`¥`, US (`1,234.56`) and EU (`1.234,56`) decimals, accounting negatives `(500)`, blank numeric cells, and drops junk `Total`/`Subtotal`/`N/A`/`TBD` rows.
 - **Inventory math invariants:** Enforces `reorderPoint >= minStock` across all parts, caps manual quantity overrides at `[0, 100000]`, separates model `Decision` from user `Status` in exports, and neutralizes CSV formula injection (`=`, `+`, `-`, `@`, `\t`, `\r`) via `csvSafe()`.
-- **Offline-first build & runtime:** Uses zero-network system typography and lazy-loads `xlsx` only on file upload/template download.
+- **Offline-first build & runtime:** Uses locally hosted Inter and DM Mono fonts and lazy-loads `xlsx` only on file upload/template download.
 
 ---
 

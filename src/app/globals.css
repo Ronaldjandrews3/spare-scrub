@@ -1,73 +1,148 @@
 @import "tailwindcss";
 
-:root {
-  --paper: #f3eee4;
-  --paper-2: #ebe4d6;
-  --ink: #161410;
-  --muted: #6b6458;
-  --line: #d6ccb8;
-  --copper: #c45c26;
-  --copper-2: #9a4318;
-  --navy: #1c2733;
-  --sage: #2f5d46;
-  --gold: #9a6b12;
-  --rose: #8a3b32;
-  --background: var(--paper);
-  --foreground: var(--ink);
-  --font-geist-sans: ui-sans-serif, system-ui, -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, sans-serif;
-  --font-geist-mono: ui-monospace, SFMono-Regular, Menlo, Monaco, Consolas, "Liberation Mono", monospace;
-  --font-fraunces: "Iowan Old Style", "Palatino Linotype", Palatino, Georgia, ui-serif, serif;
-}
-
 @theme inline {
-  --color-paper: var(--paper);
-  --color-paper-2: var(--paper-2);
-  --color-ink: var(--ink);
-  --color-muted: var(--muted);
-  --color-line: var(--line);
-  --color-copper: var(--copper);
-  --color-copper-2: var(--copper-2);
-  --color-navy: var(--navy);
-  --color-sage: var(--sage);
-  --color-gold: var(--gold);
-  --color-rose: var(--rose);
-  --color-background: var(--background);
-  --color-foreground: var(--foreground);
-  --font-sans: var(--font-geist-sans);
-  --font-mono: var(--font-geist-mono);
-  --font-serif: var(--font-fraunces);
+  --color-paper: var(--ra-paper);
+  --color-paper-2: #e9e9e2;
+  --color-ink: var(--ra-ink);
+  --color-muted: var(--ra-muted);
+  --color-line: var(--ra-line);
+  --color-signal: var(--ra-orange);
+  --color-rust: var(--ra-rust);
+  --color-charcoal: var(--ra-dark);
+  --color-sage: #205837;
+  --color-gold: #775100;
+  --color-rose: #9d3028;
+  --font-sans: var(--ra-sans);
+  --font-mono: var(--ra-mono);
 }
 
-* {
-  box-sizing: border-box;
+html {
+  background: var(--ra-paper);
+  scroll-padding-top: 8rem;
+  font-variant-numeric: tabular-nums;
 }
-
-html,
 body {
-  background: var(--paper);
-  color: var(--ink);
+  overflow-wrap: anywhere;
 }
-
-body {
-  font-family: var(--font-geist-sans), ui-sans-serif, system-ui, sans-serif;
-  min-height: 100%;
-  background-image:
-    radial-gradient(ellipse 80% 50% at 50% -10%, #fff8ec, transparent 55%),
-    radial-gradient(ellipse 40% 30% at 100% 0%, rgba(196, 92, 38, 0.08), transparent 50%);
-}
-
-button {
+button,
+summary {
   cursor: pointer;
+  touch-action: manipulation;
+}
+button:disabled {
+  cursor: not-allowed;
 }
 
+:focus-visible {
+  outline: 3px solid #2977c5;
+  outline-offset: 2px;
+}
 ::selection {
-  background: rgba(196, 92, 38, 0.22);
+  background: #ffbb91;
+  color: var(--ra-ink);
+}
+@media (max-width: 640px) {
+  input,
+  textarea,
+  select {
+    font-size: 1rem;
+  }
 }
 
-.serif {
-  font-family: var(--font-fraunces), ui-serif, Georgia, serif;
+.display {
+  font-weight: 700;
+  letter-spacing: -0.042em;
 }
 
-.grain {
-  background-image: url("data:image/svg+xml,%3Csvg viewBox='0 0 200 200' xmlns='http://www.w3.org/2000/svg'%3E%3Cfilter id='n'%3E%3CfeTurbulence type='fractalNoise' baseFrequency='0.85' numOctaves='4' stitchTiles='stitch'/%3E%3C/filter%3E%3Crect width='100%25' height='100%25' filter='url(%23n)' opacity='0.45'/%3E%3C/svg%3E");
+.uppercase,
+.eyebrow {
+  font-family: var(--ra-mono);
+  letter-spacing: 0.055em;
+}
+
+.eyebrow {
+  display: inline-flex;
+  align-items: center;
+  gap: 0.75rem;
+  text-transform: uppercase;
+  font-size: 0.78rem;
+}
+.eyebrow::before {
+  flex-shrink: 0;
+  content: "";
+  margin-inline: 3px;
+  width: 4px;
+  height: 1em;
+  margin-right: 14px;
+  transform: skew(-24deg);
+  background: var(--ra-orange);
+  box-shadow:
+    7px 0 var(--ra-orange),
+    14px 0 var(--ra-orange);
+}
+
+.primary {
+  background-color: var(--ra-orange);
+  color: var(--ra-ink);
+  border-radius: 5px;
+  font-weight: 700;
+  font-size: 0.875rem;
+}
+.primary:hover {
+  background-color: #ff7547;
+}
+
+@media print {
+  header,
+  .eyebrow::before {
+    display: none;
+  }
+  .parts-table {
+    min-width: 0;
+    overflow-wrap: anywhere;
+  }
+  .parts-table :is(th, td) {
+    padding-inline: 4px;
+  }
+  body {
+    print-color-adjust: exact;
+  }
+}
+
+/* Keep the complete row in view on small screens, including the editable buy quantity. */
+@media screen and (max-width: 767px) {
+  .parts-table {
+    min-width: 0;
+    overflow-wrap: anywhere;
+  }
+  .parts-table thead {
+    position: absolute;
+    width: 1px;
+    height: 1px;
+    clip-path: inset(50%);
+    overflow: hidden;
+  }
+  .parts-table tr {
+    display: grid;
+    grid-template-columns: repeat(3, minmax(0, 1fr));
+    padding: 0.5rem;
+  }
+  .parts-table td {
+    padding: 0.5rem;
+  }
+  .parts-table td:first-child {
+    grid-column: 1 / -1;
+  }
+  .parts-table td[data-label]::before {
+    content: attr(data-label);
+    display: block;
+    font: 0.7rem/1.5 var(--ra-mono);
+    color: var(--ra-muted);
+    text-transform: uppercase;
+    margin-bottom: 0.25rem;
+  }
+  .parts-table td input {
+    width: 100%;
+    padding: 0.15rem 0.25rem;
+  }
 }
